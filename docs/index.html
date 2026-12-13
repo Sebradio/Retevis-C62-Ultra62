@@ -457,12 +457,13 @@
             <thead>
               <tr>
                 <th class="col-idx">#</th>
-                <th class="col-name">Name</th>
+                <th class="col-zone">Zone</th>
+                <th class="col-name">Nom</th>
                 <th class="col-mode">Mode</th>
-                <th class="col-freq">RX Freq (MHz)</th>
-                <th class="col-tx">TX Freq / Mode</th>
-                <th class="col-details">Details</th>
-                <th class="col-actions" aria-label="Row actions">Actions</th>
+                <th class="col-freq">RX (MHz)</th>
+                <th class="col-tx">TX / Mode</th>
+                <th class="col-details">Détails</th>
+                <th class="col-actions" aria-label="Actions">Actions</th>
               </tr>
             </thead>
             <tbody id="ch-table-body">
@@ -846,6 +847,7 @@
     </footer>
   </div>
 
-  <script type="module" src="./app.js"></script>
+  <datalist id="zone-suggestions"></datalist>
+  <script type="module" src="./app.js?v=2"></script>
 </body>
 </html>

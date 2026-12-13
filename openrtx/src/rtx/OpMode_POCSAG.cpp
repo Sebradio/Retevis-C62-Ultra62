@@ -40,7 +40,7 @@ OpMode_POCSAG::~OpMode_POCSAG()
 
 void OpMode_POCSAG::enable()
 {
-    pocsag_init();
+    pocsag_resetDecoder();
     startRx = true;
 }
 

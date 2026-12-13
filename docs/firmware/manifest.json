@@ -22,8 +22,8 @@
                          "description":  "Firmware personnalisé avec décodeur POCSAG (512/1200/2400), Motorola Basic Privacy (clés 1-255), mode Split DMR, Zones \u0026 Scan avancé, verrouillage TETRA DMO, D-STAR, P25, YSF, NXDN, M17, APRS et FM.",
                          "file":  "ultra62-full.bin",
                          "address":  0,
-                         "size":  950680,
-                         "md5":  "be4bcd69de41f971b6975f544410caa7"
+                         "size":  951120,
+                         "md5":  "b0f9fccf0ed5318d302d21ba2c1f3762"
                      },
                      {
                          "id":  "novoice",

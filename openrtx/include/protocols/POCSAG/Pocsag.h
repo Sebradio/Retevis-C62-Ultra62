@@ -58,6 +58,18 @@ pocsagStatus_t;
 void pocsag_init(void);
 
 /**
+ * Reset demodulator/sync state only (preserves message history across mode/channel switches).
+ */
+void pocsag_resetDecoder(void);
+
+/**
+ * Return/set current UI message view index (0 = newest).
+ */
+size_t pocsag_getViewIndex(void);
+void pocsag_setViewIndex(size_t index);
+void pocsag_nextViewIndex(void);
+
+/**
  * Process a block of 48 kHz baseband audio samples from the radio.
  */
 void pocsag_processSamples(const int16_t *samples, size_t count);

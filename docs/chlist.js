@@ -556,13 +556,70 @@ function buildP25xBlock(p25Tgs, p25Rids, p25Sites) {
   return out.toUint8Array();
 }
 
+function buildZoneBlock(zones) {
+  if (!zones || zones.length === 0) return null;
+  const ZONE_HEADER_SIZE = 16;
+  const ZONE_VERSION = 1;
+  const strtab = new StringTable();
+  const body = new ByteWriter(zones.length * 8 + 32);
+  for (let i = 0; i < zones.length; i++) {
+    const z = zones[i];
+    const nameOff = strtab.ref(String(z.name ?? `Zone ${i + 1}`), `zone ${i + 1}`);
+    body.u32(nameOff);
+    body.u16(z.firstCh & 0xFFFF);
+    body.u16(z.count & 0xFFFF);
+  }
+  const bodyBytes = body.toUint8Array();
+  const strBytes = strtab.toUint8Array();
+  const rest = new Uint8Array(bodyBytes.length + strBytes.length);
+  rest.set(bodyBytes, 0);
+  rest.set(strBytes, bodyBytes.length);
+
+  const out = new ByteWriter(ZONE_HEADER_SIZE + rest.length);
+  out.ascii("ZONE");
+  out.u16(ZONE_VERSION);
+  out.u16(zones.length);
+  out.u32(ZONE_HEADER_SIZE + rest.length);
+  out.u32(crc32(rest));
+  out.bytes(rest);
+  return out.toUint8Array();
+}
+
 /**
  * Compile a structured channel list model into an Ultra 62 channels.bin image.
  * @param {object} model
  * @returns {Uint8Array}
  */
 export function compileChannelList(model) {
-  const channels = model?.channels ?? [];
+  const rawChannels = model?.channels ?? [];
+  // Group channels by zone so each named zone forms a contiguous [firstCh, count) slice
+  const hasZones = rawChannels.some((c) => String(c.zone ?? "").trim() !== "");
+  let channels = rawChannels;
+  const zones = [];
+  if (hasZones) {
+    const order = [];
+    const byZone = new Map();
+    const unzoned = [];
+    for (const c of rawChannels) {
+      const zn = String(c.zone ?? "").trim();
+      if (!zn) {
+        unzoned.push(c);
+      } else {
+        if (!byZone.has(zn)) {
+          byZone.set(zn, []);
+          order.push(zn);
+        }
+        byZone.get(zn).push(c);
+      }
+    }
+    channels = [];
+    for (const zn of order) {
+      const list = byZone.get(zn);
+      zones.push({ name: zn, firstCh: channels.length, count: list.length });
+      channels.push(...list);
+    }
+    channels.push(...unzoned);
+  }
   const dmrContacts = model?.dmrContacts ?? [];
   const nxdnContacts = model?.nxdnContacts ?? [];
   const p25Tgs = model?.p25Tgs ?? [];
@@ -827,6 +884,12 @@ export function compileChannelList(model) {
   if (p25x) {
     image.padTo4();
     image.bytes(p25x);
+  }
+
+  const zoneBlk = buildZoneBlock(zones);
+  if (zoneBlk) {
+    image.padTo4();
+    image.bytes(zoneBlk);
   }
 
   const result = image.toUint8Array();
@@ -1152,6 +1215,34 @@ export function parseChannelListBin(input) {
     for (const ch of channels) {
       if (ch.mode === OPMODE.P25 && ch.p25Site && ch.siteIndex !== null && p25Sites[ch.siteIndex]) {
         ch.siteCcs = [...p25Sites[ch.siteIndex].ccs];
+      }
+    }
+    ext = (extEnd + 3) & ~3;
+  }
+
+  if (ext + 16 <= data.length && decodeAscii(data, ext, ext + 4) === "ZONE") {
+    const zVer = view.getUint16(ext + 4, true);
+    const nZones = view.getUint16(ext + 6, true);
+    const zSize = view.getUint32(ext + 8, true);
+    const zCrc = view.getUint32(ext + 12, true);
+    const zEnd = ext + zSize;
+    if (zVer === 1 && zEnd <= data.length && zSize > 16) {
+      const zActual = crc32(data.subarray(ext + 16, zEnd));
+      if (zActual === zCrc) {
+        const zRecsBase = ext + 16;
+        const zStrBase = zRecsBase + nZones * 8;
+        if (zStrBase < zEnd) {
+          for (let i = 0; i < nZones; i++) {
+            const o = zRecsBase + i * 8;
+            const nameOff = view.getUint32(o, true);
+            const firstCh = view.getUint16(o + 4, true);
+            const count = view.getUint16(o + 6, true);
+            const zName = readCString(data, zStrBase, nameOff, zEnd);
+            for (let k = firstCh; k < firstCh + count && k < channels.length; k++) {
+              channels[k].zone = zName;
+            }
+          }
+        }
       }
     }
   }

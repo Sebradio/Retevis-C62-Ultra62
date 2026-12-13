@@ -77,6 +77,8 @@ typedef struct
     bool            bchReady;
     size_t          histHead;
     size_t          histCount;
+    size_t          viewIdx;
+    uint32_t        lastRxCount;
     pocsagMsg_t     history[POCSAG_HISTORY_LEN];
 }
 pocsagState_t;
@@ -247,6 +249,7 @@ static void msg_flush(void)
         if (ps.histCount < POCSAG_HISTORY_LEN)
             ps.histCount++;
         ps.rxCount++;
+        ps.viewIdx = 0;
         ps.seq++;
     }
 
@@ -394,6 +397,42 @@ void pocsag_init(void)
     bch_init();
 }
 
+void pocsag_resetDecoder(void)
+{
+    memset(ps.slicers, 0, sizeof(ps.slicers));
+    ps.dcOffset = 0;
+    ps.lpfState = 0;
+    ps.synced = false;
+    ps.inverted = false;
+    ps.lockedIdx = 0;
+    ps.wordIdx = 0;
+    ps.missedSyncs = 0;
+    memset(&ps.builder, 0, sizeof(ps.builder));
+    bch_init();
+    ps.seq++;
+}
+
+size_t pocsag_getViewIndex(void)
+{
+    if (ps.histCount == 0)
+        return 0;
+    return (ps.viewIdx < ps.histCount) ? ps.viewIdx : 0;
+}
+
+void pocsag_setViewIndex(size_t index)
+{
+    ps.viewIdx = (ps.histCount > 0) ? (index % ps.histCount) : 0;
+    ps.seq++;
+}
+
+void pocsag_nextViewIndex(void)
+{
+    if (ps.histCount > 1) {
+        ps.viewIdx = (ps.viewIdx + 1U) % ps.histCount;
+        ps.seq++;
+    }
+}
+
 void pocsag_processSamples(const int16_t *samples, size_t count)
 {
     if (!samples || count == 0)
@@ -449,6 +488,7 @@ void pocsag_clearHistory(void)
 {
     ps.histHead = 0;
     ps.histCount = 0;
+    ps.viewIdx = 0;
     ps.seq++;
 }
 

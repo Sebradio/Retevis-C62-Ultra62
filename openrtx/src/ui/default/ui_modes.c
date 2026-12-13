@@ -4142,18 +4142,20 @@ void _ui_drawPocsagMain(ui_state_t *ui_state, bool memory)
 #endif
 
     const char *bMode = (ps.baudMode < 4) ? baudNames[ps.baudMode] : "AUTO";
+    size_t cnt = pocsag_getCount();
+    size_t vIdx = pocsag_getViewIndex();
     if (ps.synced) {
-        snprintf(line, sizeof(line), "POCSAG %u%s  RX:%lu",
+        snprintf(line, sizeof(line), "POCSAG %u%s %u/%u",
                  (unsigned)ps.activeBaud, ps.inverted ? " INV" : "",
-                 (unsigned long)ps.rxCount);
+                 (unsigned)(cnt ? (vIdx + 1U) : 0U), (unsigned)cnt);
         gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdGood, "%s", line);
     } else {
-        snprintf(line, sizeof(line), "POCSAG [%s]  RX:%lu",
-                 bMode, (unsigned long)ps.rxCount);
+        snprintf(line, sizeof(line), "POCSAG [%s] %u/%u",
+                 bMode, (unsigned)(cnt ? (vIdx + 1U) : 0U), (unsigned)cnt);
         gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdGroup, "%s", line);
     }
 
-    if (pocsag_getMessage(0, &msg)) {
+    if (pocsag_getMessage(vIdx, &msg)) {
         char funcCh = (char)('A' + (msg.func & 3U));
         snprintf(line, sizeof(line), "RIC %lu (%c) %ub",
                  (unsigned long)msg.ric, funcCh, (unsigned)msg.baud);

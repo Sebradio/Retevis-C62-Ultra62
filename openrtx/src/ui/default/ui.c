@@ -63,6 +63,9 @@
 #include "core/input.h"
 #include "core/utils.h"
 #include "hwconfig.h"
+#ifdef CONFIG_POCSAG
+#include "protocols/POCSAG/Pocsag.h"
+#endif
 #include "core/voicePromptUtils.h"
 #include "core/beeps.h"
 #include "core/roger_beep.h"
@@ -2429,6 +2432,49 @@ static void _ui_dstarApplyHotspot(void)
 
 /* Pending * or # in D-STAR */
 static keyboard_t dstarPendingKey;
+
+#ifdef CONFIG_POCSAG
+static keyboard_t pocsagPendingKey;
+
+static bool _ui_pocsagKeys(kbd_msg_t msg)
+{
+    if (state.channel.mode != OPMODE_POCSAG) {
+        pocsagPendingKey = 0;
+        return false;
+    }
+
+    if ((pocsagPendingKey != 0) && ((msg.keys & pocsagPendingKey) == 0)) {
+        keyboard_t pk = pocsagPendingKey;
+        pocsagPendingKey = 0;
+        if (pk == KEY_STAR) {
+            static const char *const bn[4] = {
+                "Baud: AUTO", "Baud: 512", "Baud: 1200", "Baud: 2400"
+            };
+            uint8_t bm = pocsag_cycleBaudMode();
+            ui_toast(bn[bm & 3U], 1200, UI_TOAST_INFO);
+            return true;
+        }
+        if (pk == KEY_HASH) {
+            pocsag_clearHistory();
+            ui_toast("POCSAG cleared", 1200, UI_TOAST_INFO);
+            return true;
+        }
+        if (pk == KEY_0) {
+            pocsag_nextViewIndex();
+            return true;
+        }
+    }
+
+    if (msg.long_press)
+        return false;
+
+    if (msg.keys & (KEY_STAR | KEY_HASH | KEY_0)) {
+        pocsagPendingKey = msg.keys & (KEY_STAR | KEY_HASH | KEY_0);
+        return true;
+    }
+    return false;
+}
+#endif
 
 /**
  * D-STAR keys on the main screens:
@@ -8406,6 +8452,13 @@ void ui_updateFSM(bool *sync_rtx)
                     }
                     else
                     #endif
+                    #ifdef CONFIG_POCSAG
+                    if(_ui_pocsagKeys(msg))
+                    {
+                        // POCSAG baud, clear, or history browse
+                    }
+                    else
+                    #endif
                     #ifdef CONFIG_UI_FM_SCREEN
                     if(_ui_vfoNumberKeys(msg, sync_rtx))
                     {
@@ -8763,6 +8816,13 @@ void ui_updateFSM(bool *sync_rtx)
                     if(_ui_dstarKeys(msg))
                     {
                         // D-STAR skip or recent calls
+                    }
+                    else
+                    #endif
+                    #ifdef CONFIG_POCSAG
+                    if(_ui_pocsagKeys(msg))
+                    {
+                        // POCSAG baud, clear, or history browse
                     }
                     else
                     #endif

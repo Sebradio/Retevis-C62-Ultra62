@@ -1698,7 +1698,7 @@ function applyModeToChannel(ch, modeKey) {
       ch.mode = OPMODE.DMR;
       ch.bw = 12500;
       ch.rxOnly = preserveRxOnly ? prevRxOnly : false;
-      ch.txHz = ch.rxHz;
+      if (!ch.txHz) ch.txHz = ch.rxHz;
       break;
     case 'P25':
       ch.mode = OPMODE.P25;
@@ -1917,17 +1917,12 @@ function renderChannelTxCell(ch) {
     const n = Array.isArray(ch.siteCcs) ? ch.siteCcs.length : 0;
     return `<span class="tx-badge">Trunked (${n} CC${n === 1 ? '' : 's'})</span>`;
   }
-  if (modeKey === 'P25' || modeKey === 'YSF' || modeKey === 'NXDN' || modeKey === 'DSTAR') {
+  if (modeKey === 'DMR' || modeKey === 'P25' || modeKey === 'YSF' || modeKey === 'NXDN' || modeKey === 'DSTAR') {
     const txVal = ch.rxOnly ? '' : (ch.txHz && ch.txHz !== ch.rxHz ? formatFreqMhz(ch.txHz) : '');
     const badge = ch.rxOnly
       ? '<span class="tx-badge" data-tx-badge>RX Only</span>'
       : '<span class="tx-badge tx-on" data-tx-badge>TX</span>';
-    return `<div class="details-inline">${badge}<input type="text" class="ch-input mono num-md" data-field="digitalTxMhz" value="${escapeHtml(txVal)}" placeholder="${ch.rxOnly ? 'RX Only' : 'Simplex'}" ${ch.rxOnly ? 'disabled' : ''} title="Optional TX split frequency in MHz (blank = same as RX)"></div>`;
-  }
-  if (modeKey === 'DMR') {
-    return ch.rxOnly
-      ? '<span class="tx-badge" data-tx-badge>RX Only</span>'
-      : '<span class="tx-badge tx-on" data-tx-badge>TX Simplex</span>';
+    return `<div class="details-inline">${badge}<input type="text" class="ch-input mono num-md" data-field="digitalTxMhz" value="${escapeHtml(txVal)}" placeholder="${ch.rxOnly ? 'RX Only' : 'Simplex'}" ${ch.rxOnly ? 'disabled' : ''} title="Fréquence TX Relais/Split en MHz (vide = Simplex)"></div>`;
   }
   return '<span class="tx-badge">RX Only</span>';
 }
@@ -2107,12 +2102,25 @@ function renderChannelsTable() {
   const modeOptsHtml = (selectedKey) =>
     CHANNEL_MODES.map((m) => `<option value="${m.value}"${m.value === selectedKey ? ' selected' : ''}>${m.label}</option>`).join('');
 
+  const zoneSet = new Set();
+  channels.forEach((c) => {
+    const z = String(c.zone ?? '').trim();
+    if (z) zoneSet.add(z);
+  });
+  const dl = document.getElementById('zone-suggestions');
+  if (dl) {
+    dl.innerHTML = Array.from(zoneSet).map((z) => `<option value="${escapeHtml(z)}">`).join('');
+  }
+
   channels.forEach((ch, idx) => {
     const modeKey = getChannelModeKey(ch);
     const tr = document.createElement('tr');
     tr.dataset.chIndex = String(idx);
     tr.innerHTML = `
       <td class="col-idx">${idx + 1}</td>
+      <td class="col-zone">
+        <input type="text" class="ch-input" data-field="zone" list="zone-suggestions" maxlength="16" value="${escapeHtml(ch.zone ?? '')}" placeholder="Zone">
+      </td>
       <td class="col-name">
         <input type="text" class="ch-input" data-field="name" maxlength="16" value="${escapeHtml(ch.name)}" placeholder="Channel name">
       </td>
@@ -2157,6 +2165,12 @@ function handleChannelTableEvent(e) {
 
   const field = e.target.dataset.field;
   if (!field) return;
+
+  if (field === 'zone') {
+    ch.zone = e.target.value;
+    updateChannelCompileStatus();
+    return;
+  }
 
   if (field === 'name') {
     ch.name = e.target.value;
