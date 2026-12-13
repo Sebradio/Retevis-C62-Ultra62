@@ -34,6 +34,13 @@
  * scratchpad, and shared PSRAM stacks/FIFO (mutually exclusive with P25) */
 void mbe_openrtxInitOnce(void);
 
+static volatile uint8_t bpKey = 0;
+
+void dmrSpeech_setBpKey(uint8_t keyId)
+{
+    bpKey = keyId;
+}
+
 #define FRAME_SAMPLES 160  /* 20 ms at 8 kHz */
 #define QUEUE_FRAMES 24    /* 480 ms: four voice bursts */
 #define PREBUFFER_FRAMES 6 /* 120 ms: a burst comes every 60 ms */
@@ -227,6 +234,12 @@ static void decode(struct frame *fr, stream_sample_t *out)
         memset(&result, 0, sizeof(result));
         mbe_decodeAmbe3600x2450SoftFrame(soft, ambeD, &result);
         dmrCrypt_frame(key, fr->mi, fr->idx, ambeD);
+        errs = mbe_processAmbe2450Dataf(aout, &result, ambeD, &curMp, &prevMp,
+                                        &prevMpEnhanced);
+    } else if (bpKey != 0) {
+        memset(&result, 0, sizeof(result));
+        mbe_decodeAmbe3600x2450SoftFrame(soft, ambeD, &result);
+        dmrCrypt_basicPrivacy(bpKey, ambeD);
         errs = mbe_processAmbe2450Dataf(aout, &result, ambeD, &curMp, &prevMp,
                                         &prevMpEnhanced);
     } else {

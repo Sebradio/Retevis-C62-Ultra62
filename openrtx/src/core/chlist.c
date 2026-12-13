@@ -22,6 +22,9 @@
 #define P25_RID_SIZE 8
 #define P25_SITE_SIZE 8
 #define P25_CC_SIZE 4
+#define ZONE_HEADER_SIZE 16
+#define ZONE_VERSION 1
+#define ZONE_REC_SIZE 8
 
 /* The image in use, NULL if none */
 static const uint8_t *img;
@@ -34,6 +37,9 @@ static const uint8_t *p25Img; /* The P25X extension, NULL if none */
 static uint16_t nP25Tg, nP25Rid, nP25Sites;
 static uint32_t p25TgsAt, p25RidsAt, p25SitesAt, p25CcsAt, p25StrAt;
 static bool p25HasAllow;
+static const uint8_t *zoneImg; /* The ZONE extension, NULL if none */
+static uint16_t nZones;
+static uint32_t zoneRecsAt, zoneStrAt;
 
 static uint16_t rd16(const uint8_t *p)
 {
@@ -229,6 +235,42 @@ static void openP25(const uint8_t *ext, size_t room)
     p25HasAllow = hasAllow;
 }
 
+static uint32_t openZone(const uint8_t *ext, size_t room)
+{
+    zoneImg = NULL;
+    nZones = 0;
+    zoneRecsAt = zoneStrAt = 0;
+
+    if (room < ZONE_HEADER_SIZE || memcmp(ext, "ZONE", 4) != 0
+        || rd16(ext + 4) != ZONE_VERSION)
+        return 0;
+
+    uint16_t nz = rd16(ext + 6);
+    uint32_t size = rd32(ext + 8);
+    uint32_t crc = rd32(ext + 12);
+    uint32_t strAt = ZONE_HEADER_SIZE + (uint32_t)nz * ZONE_REC_SIZE;
+    if (size > room || size <= ZONE_HEADER_SIZE || strAt >= size
+        || ext[size - 1] != '\0')
+        return 0;
+    if (chlist_crc32(ext + ZONE_HEADER_SIZE, size - ZONE_HEADER_SIZE) != crc)
+        return 0;
+
+    for (unsigned i = 0; i < nz; i++) {
+        uint32_t off = rd32(ext + ZONE_HEADER_SIZE + i * ZONE_REC_SIZE);
+        if (off >= size - strAt)
+            return 0;
+        const char *s = (const char *)ext + strAt + off;
+        if (memchr(s, '\0', size - strAt - off) == NULL)
+            return 0;
+    }
+
+    zoneImg = ext;
+    nZones = nz;
+    zoneRecsAt = ZONE_HEADER_SIZE;
+    zoneStrAt = strAt;
+    return size;
+}
+
 int chlist_open(const void *image, size_t maxSize)
 {
     const uint8_t *p = image;
@@ -303,10 +345,40 @@ int chlist_open(const void *image, size_t maxSize)
         if (dmrSize > 0)
             extAt += (dmrSize + 3u) & ~3u;
     }
-    if (extAt < maxSize)
+    if (extAt < maxSize) {
         openP25(p + extAt, maxSize - extAt);
+        if (p25Img != NULL) {
+            uint32_t p25Size = rd32(p25Img + 8);
+            extAt += (p25Size + 3u) & ~3u;
+        }
+    }
+    if (extAt < maxSize)
+        openZone(p + extAt, maxSize - extAt);
 
     return 0;
+}
+
+size_t chlist_zoneCount(void)
+{
+    return (zoneImg != NULL) ? nZones : 0;
+}
+
+const char *chlist_zoneName(size_t index)
+{
+    if (zoneImg == NULL || index >= nZones)
+        return NULL;
+    uint32_t off = rd32(zoneImg + zoneRecsAt + index * ZONE_REC_SIZE);
+    return (const char *)(zoneImg + zoneStrAt + off);
+}
+
+bool chlist_zoneContains(size_t zoneIndex, uint16_t channelIndex)
+{
+    if (zoneImg == NULL || zoneIndex >= nZones)
+        return false;
+    const uint8_t *rec = zoneImg + zoneRecsAt + zoneIndex * ZONE_REC_SIZE;
+    uint16_t first = rd16(rec + 4);
+    uint16_t count = rd16(rec + 6);
+    return channelIndex >= first && channelIndex < (uint16_t)(first + count);
 }
 
 void chlist_close(void)
@@ -318,6 +390,9 @@ void chlist_close(void)
     p25Img = NULL;
     nP25Tg = nP25Rid = nP25Sites = 0;
     p25TgsAt = p25RidsAt = p25SitesAt = p25CcsAt = p25StrAt = 0;
+    zoneImg = NULL;
+    nZones = 0;
+    zoneRecsAt = zoneStrAt = 0;
     p25HasAllow = false;
 }
 

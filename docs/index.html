@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fr">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -17,8 +17,8 @@
         <div class="brand">
           <span class="brand-badge" aria-hidden="true">ULTRA 62</span>
           <div>
-            <h1>Ultra 62 Web Tools</h1>
-            <p class="subtitle">Retevis C62 browser suite &mdash; flash firmware, edit channels, and monitor your radio live.</p>
+            <h1>Ultra 62 Outils Web</h1>
+            <p class="subtitle">Suite navigateur Retevis C62 &mdash; flasher le firmware, éditer les canaux et piloter la radio en direct.</p>
           </div>
         </div>
         <nav class="hero-links" aria-label="Project links">
@@ -31,16 +31,17 @@
 
       <ul class="pill-strip" aria-label="Supported radio modes and features">
         <li>Band Scope</li>
+        <li>POCSAG</li>
+        <li>Motorola BP</li>
+        <li>Zones &amp; Scan</li>
         <li>APRS</li>
         <li>P25 Trunking</li>
         <li>D-STAR</li>
         <li>YSF</li>
         <li>DMR</li>
-        <li>TETRA</li>
+        <li>TETRA DMO</li>
         <li>M17</li>
         <li>NXDN</li>
-        <li>Dual-Watch</li>
-        <li>Range Scan</li>
         <li>FM</li>
       </ul>
     </header>
@@ -57,7 +58,7 @@
         data-tab="flash"
       >
         <span class="tab-num" aria-hidden="true">1</span>
-        <span>Flash Radio</span>
+        <span>Flasher Radio</span>
       </button>
       <button
         type="button"
@@ -69,7 +70,7 @@
         data-tab="channels"
       >
         <span class="tab-num" aria-hidden="true">2</span>
-        <span>Channel Editor</span>
+        <span>Éditeur de Canaux</span>
       </button>
       <button
         type="button"
@@ -81,7 +82,7 @@
         data-tab="monitor"
       >
         <span class="tab-num" aria-hidden="true">3</span>
-        <span>Live Monitor</span>
+        <span>Moniteur Direct</span>
         <span id="tab-monitor-dot" class="live-dot hidden" aria-hidden="true"></span>
       </button>
     </nav>
@@ -117,36 +118,36 @@
         <div class="step-header">
           <span class="step-num" aria-hidden="true">1</span>
           <div>
-            <h2>Put Radio in Burn Mode</h2>
-            <p class="step-lead">Your C62 must be in Burn Mode before the browser can connect to it.</p>
+            <h2>Mettre la radio en mode Burn (Flash)</h2>
+            <p class="step-lead">Votre C62 doit être en mode Burn pour que le navigateur puisse s'y connecter.</p>
           </div>
         </div>
 
         <ol class="burn-checklist">
           <li>
             <span class="check-num">1</span>
-            <span>Turn the radio <strong>OFF</strong>.</span>
+            <span>Éteignez la radio (<strong>OFF</strong>).</span>
           </li>
           <li>
             <span class="check-num">2</span>
-            <span>Plug your 2-pin Kenwood USB cable <strong>all the way in</strong> until flush.</span>
+            <span>Branchez à fond le câble USB Kenwood 2 broches.</span>
           </li>
           <li>
             <span class="check-num">3</span>
-            <span><strong>Hold the lower side key</strong> (the button directly below PTT).</span>
+            <span><strong>Maintenez la touche latérale inférieure</strong> (juste sous le PTT).</span>
           </li>
           <li>
             <span class="check-num">4</span>
-            <span>Turn the radio <strong>ON</strong>, release after 1 sec &mdash; the screen stays <strong>dark</strong>.</span>
+            <span>Allumez la radio (<strong>ON</strong>), relâchez après 1 s &mdash; l'écran reste <strong>noir</strong>.</span>
           </li>
         </ol>
 
         <div class="callout-row">
           <div class="callout callout-danger" role="note">
-            <strong>Do not press PTT while flashing.</strong> Pressing PTT interrupts serial communication.
+            <strong>Ne pas appuyer sur PTT pendant le flash.</strong> Cela coupe la liaison série.
           </div>
           <div class="callout callout-info" role="note">
-            <strong>Tip:</strong> Repeat Burn Mode before each separate action (for example, once before backing up, and again before flashing).
+            <strong>Astuce :</strong> Répétez le mode Burn avant chaque action séparée (ex. une fois pour la sauvegarde, puis une fois pour le flash).
           </div>
         </div>
 
@@ -174,24 +175,24 @@
           <span class="step-num" aria-hidden="true">2</span>
           <div>
             <div class="title-row">
-              <h2>Back Up Stock Radio &amp; Settings</h2>
-              <span class="tag tag-recommended">Recommended First Time</span>
+              <h2>Sauvegarder la radio d'origine &amp; réglages</h2>
+              <span class="tag tag-recommended">Recommandé la 1re fois</span>
             </div>
-            <p class="step-lead">Saves your radio's unique 4&nbsp;MB factory calibration and stock firmware so you can always restore it later.</p>
+            <p class="step-lead">Sauvegarde la calibration usine (4&nbsp;Mo) et le firmware d'origine pour pouvoir toujours restaurer la radio.</p>
           </div>
         </div>
 
         <div class="action-bar">
           <button type="button" id="btn-backup" class="btn btn-secondary" data-serial-action>
-            Back Up Radio (4&nbsp;MB)
+            Sauvegarder Radio (4&nbsp;Mo)
           </button>
-          <button type="button" id="btn-backup-cal" class="btn btn-secondary btn-sm" data-serial-action title="Fast ~10 second backup of factory RF/hardware calibration at 0x3B0000">
-            Quick Calibration Backup (64&nbsp;KB)
+          <button type="button" id="btn-backup-cal" class="btn btn-secondary btn-sm" data-serial-action title="Sauvegarde rapide (~10 s) de la calibration RF usine à 0x3B0000">
+            Calibration rapide (64&nbsp;Ko)
           </button>
-          <button type="button" id="btn-backup-settings" class="btn btn-secondary btn-sm" data-serial-action title="Back up saved radio settings and on-radio M1-M200 memory channels at 0x2B0000">
-            Back Up Settings &amp; M1&ndash;M200 (64&nbsp;KB)
+          <button type="button" id="btn-backup-settings" class="btn btn-secondary btn-sm" data-serial-action title="Sauvegarde des réglages et canaux M1-M200 à 0x2B0000">
+            Réglages &amp; M1&ndash;M200 (64&nbsp;Ko)
           </button>
-          <span class="action-hint">Full 4&nbsp;MB takes ~6&ndash;7 min &bull; Quick 64&nbsp;KB backups take ~10 s &bull; Auto-verified MD5</span>
+          <span class="action-hint">4&nbsp;Mo complet ~6&ndash;7 min &bull; 64&nbsp;Ko ~10 s &bull; Vérification MD5 auto</span>
         </div>
 
         <!-- Backup / Restore Progress & Result Area -->
@@ -254,11 +255,11 @@
           <span class="step-num step-num-accent" aria-hidden="true">3</span>
           <div>
             <div class="title-row">
-              <h2>Flash Ultra 62 Firmware</h2>
+              <h2>Flasher le Firmware Ultra 62</h2>
               <span id="manifest-version-badge" class="tag tag-accent">Ultra 62</span>
             </div>
             <p class="step-lead">
-              Choose your firmware edition below, then click <strong>Connect &amp; Flash Radio</strong>.
+              Choisissez la version ci-dessous, puis cliquez sur <strong>Connect &amp; Flash Radio</strong>.
               <span id="manifest-updated-meta" class="mono-muted"></span>
               <a href="https://github.com/ralfstingervip/Retevis-C62-Ultra62/blob/main/scripts/c62/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Release Notes &amp; Changelog</a>
             </p>
@@ -423,26 +424,26 @@
         <div class="step-header">
           <span class="step-num step-num-accent" aria-hidden="true">2</span>
           <div>
-            <h2>Visual Channel Editor</h2>
-            <p class="step-lead">Build, import, or edit your C62 channel list &mdash; then flash only <code>0x2C0000</code> in ~2 seconds without touching firmware or settings.</p>
+            <h2>Éditeur Visuel de Canaux</h2>
+            <p class="step-lead">Créez, importez ou modifiez vos canaux (y compris <strong>POCSAG</strong>) &mdash; puis flashez uniquement <code>0x2C0000</code> en ~2 s sans toucher au firmware.</p>
           </div>
         </div>
 
         <!-- Top Toolbar -->
         <div class="editor-toolbar">
           <div class="editor-toolbar-left">
-            <button type="button" id="btn-ch-load-sample" class="btn btn-secondary btn-sm">Load Example (edit before TX)</button>
-            <button type="button" id="btn-ch-read-radio" class="btn btn-secondary btn-sm" data-serial-action title="Read the channel list currently flashed at 0x2C0000 (Burn Mode required)">Read from Radio</button>
-            <label class="file-picker-btn btn-sm-pad" for="ch-import-input" title="Import Ultra 62 .h, channels.bin, 4 MB backup.bin, CHIRP CSV, or RadioID/OpenGD77 CSV">Import .h / .bin / .csv</label>
+            <button type="button" id="btn-ch-load-sample" class="btn btn-secondary btn-sm">Charger exemple</button>
+            <button type="button" id="btn-ch-read-radio" class="btn btn-secondary btn-sm" data-serial-action title="Lire la liste flashée à 0x2C0000 (mode Burn requis)">Lire depuis la radio</button>
+            <label class="file-picker-btn btn-sm-pad" for="ch-import-input" title="Importer .h, channels.bin, backup.bin, CHIRP CSV, ou RadioID CSV">Importer .h / .bin / .csv</label>
             <input type="file" id="ch-import-input" accept=".h,.txt,.bin,.csv,text/csv,application/octet-stream" class="sr-only">
-            <button type="button" id="btn-ch-add" class="btn btn-primary btn-sm">+ Add Channel</button>
-            <select id="ch-sort-select" class="ch-select sort-select" aria-label="Sort channels">
-              <option value="">Sort by&hellip;</option>
-              <option value="name">Sort by Name</option>
-              <option value="freq">Sort by Freq</option>
-              <option value="mode">Sort by Mode</option>
+            <button type="button" id="btn-ch-add" class="btn btn-primary btn-sm">+ Ajouter Canal</button>
+            <select id="ch-sort-select" class="ch-select sort-select" aria-label="Trier les canaux">
+              <option value="">Trier par&hellip;</option>
+              <option value="name">Nom</option>
+              <option value="freq">Fréquence</option>
+              <option value="mode">Mode</option>
             </select>
-            <button type="button" id="btn-ch-clear" class="btn btn-danger-outline btn-sm">Clear All</button>
+            <button type="button" id="btn-ch-clear" class="btn btn-danger-outline btn-sm">Tout effacer</button>
           </div>
           <div id="ch-size-badge" class="size-badge" aria-live="polite">0 channels &middot; 0 B / 64 KB</div>
         </div>
@@ -641,16 +642,16 @@
           <div class="monitor-left">
             <div class="screen-card">
               <div class="screen-card-head">
-                <span class="screen-label">Live Radio Screen (160&times;128)</span>
+                <span class="screen-label">Écran Radio en Direct (160&times;128)</span>
                 <div class="screen-head-actions">
-                  <button type="button" id="btn-monitor-png" class="btn-text" disabled title="Download crisp 640x512 (4x nearest-neighbor) PNG screenshot">Save PNG</button>
-                  <button type="button" id="btn-monitor-refresh" class="btn-text" disabled>Refresh</button>
+                  <button type="button" id="btn-monitor-png" class="btn-text" disabled title="Télécharger une capture PNG 640x512">Capture PNG</button>
+                  <button type="button" id="btn-monitor-refresh" class="btn-text" disabled>Actualiser</button>
                 </div>
               </div>
               <div class="screen-bezel">
-                <canvas id="monitor-canvas" width="160" height="128" aria-label="Live Retevis C62 radio screen"></canvas>
+                <canvas id="monitor-canvas" width="160" height="128" aria-label="Écran Retevis C62 en direct"></canvas>
                 <div id="monitor-canvas-overlay" class="canvas-overlay">
-                  Connect your powered-on radio to mirror its screen live
+                  Connectez votre radio allumée pour afficher l'écran en direct
                 </div>
               </div>
             </div>

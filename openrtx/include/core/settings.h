@@ -208,11 +208,15 @@ typedef struct
              digMicGain      : 3,  /* Digital TX mic: 0=Auto, 1=4x, 2=8x, 3=16x */
              startupSoundOff : 1,  /* 1 = mute power-on tune */
              keyBeep         : 1,  /* 1 = short key beep via codec */
-             _digPad         : 1;
+             uiLang          : 1;  /* 0 = English, 1 = Francais */
     uint16_t dstarRefNum;          /* Last D-STAR reflector 1..999 (0 = 1) */
     uint8_t  dstarRefPrefix;       /* 0 = REF, 1 = XRF, 2 = DCS */
     uint8_t  dstarRefMod;          /* 0 = C, 1 = A, 2 = B, 3 = C, 4 = D */
     char     aprsComment[16];      /* Custom APRS comment (15 chars + NUL) */
+    uint8_t  dmrBpKey;             /* Motorola Basic Privacy key: 0=Off, 1..255 */
+    uint8_t  activeZone    : 6,    /* 0 = All channels, 1..63 = Zone index */
+             dmrRepeaterTx : 1,    /* 1 = allow split/repeater TX (continuous) */
+             tetraDmoOnly  : 1;    /* 1 = lock TETRA to DMO (direct) only */
 }
 __attribute__((packed)) settings_t;
 
@@ -356,11 +360,15 @@ static const settings_t default_settings =
     0,                            // Digital TX mic Auto
     0,                            // Startup sound on
     0,                            // Key beep off
-    0,                            // _digPad
+    0,                            // UI language English
     0,                            // D-STAR reflector 001
     0,                            // D-STAR prefix REF
     0,                            // D-STAR module C
     "",                           // APRS custom comment
+    0,                            // DMR Basic Privacy off
+    0,                            // Active zone All
+    0,                            // DMR Repeater TX off
+    0,                            // TETRA TMO+DMO auto
 };
 
 #endif /* SETTINGS_H */

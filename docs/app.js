@@ -1512,6 +1512,7 @@ const CHANNEL_MODES = [
   { value: 'TETRA', label: 'TETRA' },
   { value: 'NXDN', label: 'NXDN' },
   { value: 'M17', label: 'M17' },
+  { value: 'POCSAG', label: 'POCSAG' },
 ];
 
 function createEmptyModel() {
@@ -1670,6 +1671,7 @@ function getChannelModeKey(ch) {
     case OPMODE.TETRA: return 'TETRA';
     case OPMODE.NXDN: return 'NXDN';
     case OPMODE.M17: return 'M17';
+    case OPMODE.POCSAG: return 'POCSAG';
     default: return 'FM';
   }
 }
@@ -1732,6 +1734,12 @@ function applyModeToChannel(ch, modeKey) {
       break;
     case 'TETRA':
       ch.mode = OPMODE.TETRA;
+      ch.bw = 25000;
+      ch.rxOnly = true;
+      ch.txHz = ch.rxHz;
+      break;
+    case 'POCSAG':
+      ch.mode = OPMODE.POCSAG;
       ch.bw = 25000;
       ch.rxOnly = true;
       ch.txHz = ch.rxHz;

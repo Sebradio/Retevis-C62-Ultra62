@@ -255,6 +255,7 @@ enum settingsTetraItems
     T_AFC,
 #endif
     T_CLEAR_IGNORED,
+    T_DMO_ONLY,
 };
 #endif
 
@@ -294,6 +295,7 @@ enum settingsRadioItems
     R_SCAN_RESUME,
     R_SCAN_MODES,
 #endif
+    R_ZONE,
     R_DIG_RX_BOOST,
     R_DIG_MIC_GAIN,
     R_STARTUP_SND,
@@ -355,6 +357,7 @@ enum settingsDmrItems
     DMR_COLOUR_CODE,
     DMR_TG_FILTER,
     DMR_HIDE_ENC,
+    DMR_BP_KEY,
 #ifdef CONFIG_DMR_TX
     DMR_TX_CC,
     DMR_TX_CC_FOLLOW,
@@ -362,6 +365,7 @@ enum settingsDmrItems
     DMR_TX_TYPE,
     DMR_TX_ID,
     DMR_ADMIT,
+    DMR_REPEATER_TX,
 #endif
 #ifdef CONFIG_TETRA_CALLREC
     DMR_SAVE_CALLS,

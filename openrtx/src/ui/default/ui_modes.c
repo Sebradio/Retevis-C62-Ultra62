@@ -72,6 +72,9 @@
 #include "protocols/DSTAR/DstarTx.h"
 #endif
 #endif
+#ifdef CONFIG_POCSAG
+#include "protocols/POCSAG/Pocsag.h"
+#endif
 #ifdef UI_CALL_HISTORY
 #include "protocols/TETRA/TetraCallStore.h"
 #endif
@@ -1896,6 +1899,7 @@ static const char *_ui_replayModeTag(uint8_t mode)
         case OPMODE_P25:   return "P25";
         case OPMODE_YSF:   return "YSF";
         case OPMODE_DSTAR: return "DST";
+        case OPMODE_POCSAG: return "POC";
         default:           return "";
     }
 }
@@ -4117,6 +4121,78 @@ void _ui_drawDstarRecent(ui_state_t *ui_state)
 }
 
 #endif /* CONFIG_DSTAR */
+
+#ifdef CONFIG_POCSAG
+void _ui_drawPocsagMain(ui_state_t *ui_state, bool memory)
+{
+    static const char *const baudNames[4] = { "AUTO", "512", "1200", "2400" };
+    static pocsagStatus_t ps;
+    static pocsagMsg_t msg;
+    char line[56], freq[16];
+
+    pocsag_getStatus(&ps);
+
+    point_t l1 = layout.line1_pos, l2 = layout.line2_pos;
+    point_t l3 = layout.line3_pos, l4 = layout.line4_pos;
+#if CONFIG_SCREEN_HEIGHT > 127
+    l1.y += 3;
+    l2.y += 1;
+    l3.y -= 1;
+    l4.y -= 3;
+#endif
+
+    const char *bMode = (ps.baudMode < 4) ? baudNames[ps.baudMode] : "AUTO";
+    if (ps.synced) {
+        snprintf(line, sizeof(line), "POCSAG %u%s  RX:%lu",
+                 (unsigned)ps.activeBaud, ps.inverted ? " INV" : "",
+                 (unsigned long)ps.rxCount);
+        gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdGood, "%s", line);
+    } else {
+        snprintf(line, sizeof(line), "POCSAG [%s]  RX:%lu",
+                 bMode, (unsigned long)ps.rxCount);
+        gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdGroup, "%s", line);
+    }
+
+    if (pocsag_getMessage(0, &msg)) {
+        char funcCh = (char)('A' + (msg.func & 3U));
+        snprintf(line, sizeof(line), "RIC %lu (%c) %ub",
+                 (unsigned long)msg.ric, funcCh, (unsigned)msg.baud);
+        gfx_print(l2, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdTalk, "%s", line);
+
+        /* Print up to 2 lines of message text across l3 and l4 */
+        size_t len = strlen(msg.text);
+        char row1[26], row2[26];
+        snprintf(row1, sizeof(row1), "%.25s", msg.text);
+        gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, "%s", row1);
+        if (len > 25) {
+            snprintf(row2, sizeof(row2), "%.25s", msg.text + 25);
+            gfx_print(l4, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, "%s",
+                      row2);
+        } else {
+            _ui_mdFreq(freq, sizeof(freq), state.channel.rx_frequency);
+            if (memory && state.channel.name[0] != '\0')
+                snprintf(line, sizeof(line), "%s  %s", state.channel.name, freq);
+            else
+                snprintf(line, sizeof(line), "%s  MHz", freq);
+            gfx_print(l4, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdMuted, "%s", line);
+        }
+    } else {
+        _ui_mdFreq(freq, sizeof(freq), state.channel.rx_frequency);
+        if (memory && state.channel.name[0] != '\0')
+            gfx_print(l2, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white, "%s",
+                      state.channel.name);
+        else
+            gfx_print(l2, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
+                      "%s MHz", freq);
+        gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdMuted,
+                  ps.synced ? "Sync OK - Waiting..." : "Listening 512/1200/2400");
+        gfx_print(l4, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, mdMuted,
+                  "*:Baud  #:Clear");
+    }
+
+    _ui_drawMainBottom(ui_state);
+}
+#endif /* CONFIG_POCSAG */
 
 #endif /* CONFIG_UI_FM_SCREEN || CONFIG_DMR_RX || CONFIG_P25 || CONFIG_YSF || CONFIG_DSTAR || CONFIG_SCAN */
 

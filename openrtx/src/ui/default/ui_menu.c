@@ -448,6 +448,9 @@ static const uint8_t modePickModes[] = {
 #ifdef CONFIG_DSTAR
     OPMODE_DSTAR,
 #endif
+#ifdef CONFIG_POCSAG
+    OPMODE_POCSAG,
+#endif
 };
 static const char *const modePickNames[] = {
     "FM",
@@ -471,6 +474,9 @@ static const char *const modePickNames[] = {
 #endif
 #ifdef CONFIG_DSTAR
     "D-STAR",
+#endif
+#ifdef CONFIG_POCSAG
+    "POCSAG",
 #endif
 };
 #define MODE_PICK_COUNT (sizeof(modePickModes) / sizeof(modePickModes[0]))
@@ -690,6 +696,27 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
             return 0;
         }
 #endif
+        case R_ZONE: {
+            uint8_t z = last_state.settings.activeZone;
+            if (z == 0) {
+                sniprintf(buf, max_len, "All");
+                return 0;
+            }
+#ifdef CONFIG_CHLIST
+            if (chlist_zoneCount() > 0) {
+                const char *zn = chlist_zoneName((size_t)(z - 1U));
+                sniprintf(buf, max_len, "%s", zn ? zn : "All");
+                return 0;
+            }
+#endif
+            static const char *const vZoneNames[9] = {
+                "FM", "DMR", "M17", "TETRA", "NXDN",
+                "P25", "YSF", "D-STAR", "POCSAG"
+            };
+            sniprintf(buf, max_len, "%s",
+                      (z <= 9U) ? vZoneNames[z - 1U] : "All");
+            return 0;
+        }
         case R_DIG_RX_BOOST: {
             static const char *const bNames[3] = { "0 dB", "+3 dB", "+6 dB" };
             uint8_t b = last_state.settings.digRxBoost;
@@ -1520,6 +1547,9 @@ int _ui_getTetraValueName(char *buf, uint8_t max_len, uint8_t index)
         case T_CLEAR_IGNORED:
             sniprintf(buf, max_len, "(%u)", (unsigned)tetraIds_ignoredCount());
             return 0;
+        case T_DMO_ONLY:
+            on = (last_state.settings.tetraDmoOnly != 0u);
+            break;
         default:
             on = !last_state.settings.tetraFilterReset;
             break;
@@ -1602,7 +1632,18 @@ int _ui_getDmrValueName(char *buf, uint8_t max_len, uint8_t index)
             sniprintf(buf, max_len, "%s", adm[(a < 3) ? a : 0]);
             break;
         }
+        case DMR_REPEATER_TX:
+            sniprintf(buf, max_len, "%s",
+                      last_state.settings.dmrRepeaterTx ? "Split" : "Simplex");
+            break;
 #endif
+        case DMR_BP_KEY:
+            if (last_state.settings.dmrBpKey == 0)
+                sniprintf(buf, max_len, "Off");
+            else
+                sniprintf(buf, max_len, "Key %u",
+                          (unsigned)last_state.settings.dmrBpKey);
+            break;
     }
     return 0;
 }
@@ -2902,6 +2943,7 @@ static const char *_ui_cheditModeShort(uint8_t mode)
         case OPMODE_P25:   return "P25";
         case OPMODE_YSF:   return "YSF";
         case OPMODE_DSTAR: return "DST";
+        case OPMODE_POCSAG: return "POC";
         default:           return "?";
     }
 }
@@ -2917,6 +2959,7 @@ static const char *_ui_cheditModeLong(uint8_t mode)
         case OPMODE_P25:   return "P25";
         case OPMODE_YSF:   return "YSF";
         case OPMODE_DSTAR: return "D-STAR";
+        case OPMODE_POCSAG: return "POCSAG";
         default:           return "?";
     }
 }
@@ -3545,6 +3588,9 @@ static bool _ui_drawMacroGrid(ui_state_t *ui_state)
 #endif
 #ifdef CONFIG_TETRA
         case OPMODE_TETRA: mode = "TETRA"; break;
+#endif
+#ifdef CONFIG_POCSAG
+        case OPMODE_POCSAG: mode = "POCSAG"; break;
 #endif
         default: break;
     }

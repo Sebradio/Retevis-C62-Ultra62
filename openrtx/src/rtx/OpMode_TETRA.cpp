@@ -1349,13 +1349,14 @@ void OpMode_TETRA::update(rtxStatus_t *const rtx, const bool newCfg)
     }
 
     long long blockStart = getTick();
-    /* On a followed call's carrier: trunked only */
-    bool away = tetraFollow_target(&follower).away;
-    bool runTmo = away || !tetra_dmo_locked(&dmo)
-               || blockStart - dmoLastCrc >= MODE_HOLD_MS;
-    bool runDmo = !away
-               && (!tetra_tmo_locked(&tmo)
-                   || blockStart - tmoLastCrc >= MODE_HOLD_MS);
+    /* On a followed call's carrier: trunked only; or DMO-only when locked */
+    bool dmoOnly = (state.settings.tetraDmoOnly != 0u);
+    bool away = !dmoOnly && tetraFollow_target(&follower).away;
+    bool runTmo = !dmoOnly && (away || !tetra_dmo_locked(&dmo)
+                               || blockStart - dmoLastCrc >= MODE_HOLD_MS);
+    bool runDmo = dmoOnly || (!away
+                              && (!tetra_tmo_locked(&tmo)
+                                  || blockStart - tmoLastCrc >= MODE_HOLD_MS));
 
     if (runTmo) {
         receiveTmo(block.data, block.len);

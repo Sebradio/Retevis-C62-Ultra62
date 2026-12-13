@@ -75,6 +75,11 @@ void dmrSpeech_burstCrypt(uint8_t slot, const uint8_t *bits,
 void dmrSpeech_frames(const uint8_t *bits, const uint8_t *soft, unsigned n);
 
 /**
+ * Set Motorola Basic Privacy key index (0 = Off, 1..255).
+ */
+void dmrSpeech_setBpKey(uint8_t keyId);
+
+/**
  * The mode the speech is recorded under for replay (core/replay.h):
  * OPMODE_DMR, the default, or OPMODE_NXDN.
  */

@@ -34,6 +34,13 @@
 #endif
 
 #define FRAME_SAMPLES 160 /* 20 ms at 8 kHz */
+
+static volatile uint8_t txBpKey = 0;
+
+void dmrTxVoice_setBpKey(uint8_t keyId)
+{
+    txBpKey = keyId;
+}
 /*
  * The microphone is taken at the DSP's 48 kHz and brought to 8 kHz here,
  * through a low-pass filter: the audio driver's own 8 kHz keeps every sixth
@@ -822,6 +829,8 @@ bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key, uint32_t mi,
     for (int i = 0; i < DMR_VOICE_FRAMES; i++) {
         if (key != NULL)
             dmrCrypt_frame(key, mi, pos * DMR_VOICE_FRAMES + i, bits[i]);
+        else if (txBpKey != 0)
+            dmrCrypt_basicPrivacy(txBpKey, bits[i]);
         mbe_encodeAmbe3600x2450Frame(bits[i], frames[i]);
     }
     dmrVoice_pack(frames, speech);

@@ -65,6 +65,11 @@ bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key, uint32_t mi,
                       unsigned pos);
 
 /**
+ * Set Motorola Basic Privacy key index (0 = Off, 1..255).
+ */
+void dmrTxVoice_setBpKey(uint8_t keyId);
+
+/**
  * The speech of the next NXDN voice frame: four frames encoded, each as 72
  * bits (dmrVoice_packFrame()), not encrypted.
  *

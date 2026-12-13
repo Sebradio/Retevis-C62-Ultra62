@@ -1,40 +1,40 @@
-{
-  "version": "Ultra 62 v2.1.0",
-  "updated": "2026-12-12",
-  "notes": "https://github.com/ralfstingervip/Retevis-C62-Ultra62/blob/main/scripts/c62/CHANGELOG.md",
-  "burner": {
-    "file": "burner_venus.bin",
-    "size": 38724,
-    "md5": "f3123f6242a1820c06487940ea2e8c53"
-  },
-  "dsp": {
-    "file": "dsp_firmware.bin",
-    "address": 1048576,
-    "size": 466832,
-    "md5": "aeadbc2d6addc0bda6c2973c84c2f4f9"
-  },
-  "variants": [
-    {
-      "id": "full",
-      "name": "Ultra 62 Full",
-      "badge": "Recommended",
-      "tagline": "All Modes + Digital Voice + TX (v2.1.0)",
-      "description": "FM (TOT/BCL/Monitor/Reverse), Band Scope, APRS Position Beacons & Message Inbox, D-STAR RX/TX + Reflector Quick-Link, P25 Phase 1 + Multi-System Trunking/Lockouts + Voice/TX, YSF DN/VW + TX DG-ID/Splits, DMR Voice/TX + Talker Alias/TG Filter, NXDN48 Voice/TX, TETRA + Ignore/Save, M17, Dual-Watch, Range Scan, Programmable P1/P2 Keys, and On-Radio Channel Editor.",
-      "file": "ultra62-full.bin",
-      "address": 0,
-      "size": 944756,
-      "md5": "044cb49efaaa16d020ac3919bb6e2058"
-    },
-    {
-      "id": "novoice",
-      "name": "Ultra 62 No-Voice",
-      "badge": "Patent-Free",
-      "tagline": "All Modes without AMBE/IMBE Vocoders (v2.1.0)",
-      "description": "FM (TOT/BCL/Monitor/Reverse), Band Scope, APRS Position Beacons & Message Inbox, M17, TETRA + Ignore/Save, Dual-Watch, Range Scan, Programmable P1/P2 Keys, On-Radio Channel Editor, plus D-STAR, P25 Phase 1 (Multi-System Trunking/Lockouts), YSF, DMR (Talker Alias/TG Filter), and NXDN metadata without vocoder audio.",
-      "file": "ultra62-novoice.bin",
-      "address": 0,
-      "size": 623432,
-      "md5": "89854b95f07066d0b541b205a7d893b7"
-    }
-  ]
+﻿{
+    "version":  "Ultra 62 Custom FR (POCSAG + BP + Zones)",
+    "updated":  "2026-12-13",
+    "notes":  "https://github.com/ralfstingervip/Retevis-C62-Ultra62/blob/main/scripts/c62/CHANGELOG.md",
+    "burner":  {
+                   "file":  "burner_venus.bin",
+                   "size":  38724,
+                   "md5":  "f3123f6242a1820c06487940ea2e8c53"
+               },
+    "dsp":  {
+                "file":  "dsp_firmware.bin",
+                "address":  1048576,
+                "size":  466832,
+                "md5":  "aeadbc2d6addc0bda6c2973c84c2f4f9"
+            },
+    "variants":  [
+                     {
+                         "id":  "full",
+                         "name":  "Ultra 62 Custom FR",
+                         "badge":  "Compilé",
+                         "tagline":  "Tous modes + POCSAG + Motorola BP + Zones + Scan",
+                         "description":  "Firmware personnalisé avec décodeur POCSAG (512/1200/2400), Motorola Basic Privacy (clés 1-255), mode Split DMR, Zones \u0026 Scan avancé, verrouillage TETRA DMO, D-STAR, P25, YSF, NXDN, M17, APRS et FM.",
+                         "file":  "ultra62-full.bin",
+                         "address":  0,
+                         "size":  950680,
+                         "md5":  "be4bcd69de41f971b6975f544410caa7"
+                     },
+                     {
+                         "id":  "novoice",
+                         "name":  "Ultra 62 No-Voice",
+                         "badge":  "Patent-Free",
+                         "tagline":  "All Modes without AMBE/IMBE Vocoders (v2.1.0)",
+                         "description":  "FM (TOT/BCL/Monitor/Reverse), Band Scope, APRS Position Beacons \u0026 Message Inbox, M17, TETRA + Ignore/Save, Dual-Watch, Range Scan, Programmable P1/P2 Keys, On-Radio Channel Editor, plus D-STAR, P25 Phase 1 (Multi-System Trunking/Lockouts), YSF, DMR (Talker Alias/TG Filter), and NXDN metadata without vocoder audio.",
+                         "file":  "ultra62-novoice.bin",
+                         "address":  0,
+                         "size":  623432,
+                         "md5":  "89854b95f07066d0b541b205a7d893b7"
+                     }
+                 ]
 }

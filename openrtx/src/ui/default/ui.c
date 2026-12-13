@@ -316,6 +316,7 @@ const char *settings_radio_items[] =
     "Scan resume",
     "Scan",
 #endif
+    "Zone",
     "Dig RX boost",
     "Dig mic gain",
     "Startup snd",
@@ -359,6 +360,7 @@ const char *settings_dmr_items[] =
     "RX colour code",
     "TG filter",
     "Hide enc",
+    "Basic Priv",
 #ifdef CONFIG_DMR_TX
     "TX colour code",
     "TX CC follow",
@@ -366,6 +368,7 @@ const char *settings_dmr_items[] =
     "TX type",
     "Radio ID",
     "Admit",
+    "Repeater TX",
 #endif
 #ifdef CONFIG_TETRA_CALLREC
     "Save calls",
@@ -454,6 +457,7 @@ const char *settings_tetra_items[] =
     "Freq. correct",
 #endif
     "Clear ignored",
+    "DMO only",
 };
 #endif
 
@@ -1418,6 +1422,9 @@ static void _ui_changeTetraSetting(uint8_t item, bool on)
             tetraIds_clearIgnored();
             ui_toast("Cleared ignored", 2000, UI_TOAST_OK);
             return;
+        case T_DMO_ONLY:
+            state.settings.tetraDmoOnly = on ? 1u : 0u;
+            break;
         default:
             return;
     }
@@ -1606,7 +1613,17 @@ static void _ui_changeDmrSetting(uint8_t item, int step)
             state.settings.dmrAdmit =
                 (uint8_t)((state.settings.dmrAdmit + 3 + step) % 3);
             return;
+        case DMR_REPEATER_TX:
+            state.settings.dmrRepeaterTx = !state.settings.dmrRepeaterTx;
+            return;
 #endif
+        case DMR_BP_KEY: {
+            int v = (int)state.settings.dmrBpKey + step;
+            if (v < 0) v = 255;
+            if (v > 255) v = 0;
+            state.settings.dmrBpKey = (uint8_t)v;
+            return;
+        }
 #ifdef CONFIG_TETRA_CALLREC
         case DMR_SAVE_CALLS:
             _ui_toggleSaveMode(OPMODE_DMR);
@@ -2868,6 +2885,13 @@ static void _ui_changeRadioSetting(uint8_t item, int step)
             state.settings.scanAllModes = !state.settings.scanAllModes;
             break;
 #endif
+        case R_ZONE: {
+            size_t zc = chlist_zoneCount();
+            uint8_t total = (zc > 0) ? (uint8_t)(1U + zc) : 10U;
+            state.settings.activeZone =
+                (uint8_t)((state.settings.activeZone + total + step) % total);
+            break;
+        }
         case R_DIG_RX_BOOST:
             state.settings.digRxBoost =
                 (uint8_t)((state.settings.digRxBoost + 3 + step) % 3);
@@ -3171,13 +3195,13 @@ static int32_t _ui_memoryChannelOfMode(int32_t from, int dir, uint8_t mode)
 }
 
 /* Last memory channel used in each mode, -1 for none yet */
-static int16_t memoryIndexOfMode[OPMODE_DSTAR + 1] = {
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
+static int16_t memoryIndexOfMode[OPMODE_POCSAG + 1] = {
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
 };
 
 /* Last VFO of each mode: red keeps to the mode it is in, both ways */
-static channel_t vfoOfMode[OPMODE_DSTAR + 1];
-static bool vfoOfModeSet[OPMODE_DSTAR + 1];
+static channel_t vfoOfMode[OPMODE_POCSAG + 1];
+static bool vfoOfModeSet[OPMODE_POCSAG + 1];
 
 /**
  * The VFO to go back to from memory mode: the last one of the memory
@@ -3186,7 +3210,7 @@ static bool vfoOfModeSet[OPMODE_DSTAR + 1];
 static void _ui_fsm_vfoOfMode(void)
 {
     uint8_t mode = state.channel.mode;
-    if((mode > OPMODE_DSTAR) || (state.vfo_channel.mode == mode))
+    if((mode > OPMODE_POCSAG) || (state.vfo_channel.mode == mode))
         return;
 
     if(vfoOfModeSet[mode])
@@ -3220,7 +3244,7 @@ static int _ui_fsm_enterMemory(bool *sync_rtx)
 {
     uint8_t mode = state.channel.mode;
     int32_t from = state.channel_index;
-    if((mode <= OPMODE_DSTAR) && (memoryIndexOfMode[mode] >= 0))
+    if((mode <= OPMODE_POCSAG) && (memoryIndexOfMode[mode] >= 0))
         from = memoryIndexOfMode[mode];
 
     int32_t idx = _ui_memoryChannelOfMode(from, 1, mode);
@@ -3241,7 +3265,7 @@ static int _ui_fsm_enterMemory(bool *sync_rtx)
  */
 static bool _ui_fsm_toModePlace(uint8_t from, uint8_t to, bool *sync_rtx)
 {
-    if((from > OPMODE_DSTAR) || (to > OPMODE_DSTAR))
+    if((from > OPMODE_POCSAG) || (to > OPMODE_POCSAG))
         return false;
 
     if(state.ui_screen == MAIN_MEM)
@@ -3399,6 +3423,27 @@ static bool _ui_fsm_toModePlace(uint8_t from, uint8_t to, bool *sync_rtx)
                 return true;
             }
 #endif
+#ifdef CONFIG_POCSAG
+            if(to == OPMODE_POCSAG)
+            {
+                if(vfoOfModeSet[to])
+                {
+                    state.channel = vfoOfMode[to];
+                }
+                else
+                {
+                    state.channel.mode = OPMODE_POCSAG;
+                    state.channel.bandwidth = BW_25;
+                    state.channel.rx_only = 1;
+                    state.channel.name[0] = '\0';
+                    state.channel.tx_frequency = state.channel.rx_frequency;
+                }
+                state.vfo_channel = state.channel;
+                state.ui_screen = MAIN_VFO;
+                *sync_rtx = true;
+                return true;
+            }
+#endif
             return false;
         }
         state.channel = ch;
@@ -3507,6 +3552,9 @@ static bool _ui_scanModeOk(uint8_t mode)
         #ifdef CONFIG_DSTAR
         case OPMODE_DSTAR:
         #endif
+        #ifdef CONFIG_POCSAG
+        case OPMODE_POCSAG:
+        #endif
             return true;
         default:
             return false;
@@ -3557,19 +3605,47 @@ static bool _ui_scanHeard(void)
     }
 }
 
+/* Temporary memory scan lockout mask (up to 512 channels) */
+static uint32_t scanSkipMask[16];
+
+static bool _ui_zoneContains(uint8_t zone, uint16_t chIdx, uint8_t chMode)
+{
+    if (zone == 0)
+        return true;
+#ifdef CONFIG_CHLIST
+    size_t zc = chlist_zoneCount();
+    if (zc > 0)
+        return chlist_zoneContains((size_t)(zone - 1U), chIdx);
+#endif
+    static const uint8_t vModes[9] = {
+        OPMODE_FM, OPMODE_DMR, OPMODE_M17, OPMODE_TETRA, OPMODE_NXDN,
+        OPMODE_P25, OPMODE_YSF, OPMODE_DSTAR, OPMODE_POCSAG
+    };
+    return (zone <= 9U) ? (chMode == vModes[zone - 1U]) : true;
+}
+
+static bool _ui_scanSkipped(uint16_t idx)
+{
+    return (idx < 512U) && ((scanSkipMask[idx >> 5] & (1UL << (idx & 31U))) != 0U);
+}
+
 /** The next memory channel of the modes scanned */
 static void _ui_scanHopMemory(bool *sync_rtx)
 {
     uint16_t count = ui_state.scan_count;
     int32_t idx = state.channel_index;
     uint8_t mode = state.channel.mode;
+    uint8_t zone = state.settings.activeZone;
 
     for(uint16_t tries = 0; tries < count; tries++)
     {
         idx = (idx + ui_state.scan_dir + count) % count;
+        if (_ui_scanSkipped((uint16_t)idx))
+            continue;
         if((_ui_fsm_loadChannel((int16_t)idx, sync_rtx) != -1)
            && (state.channel_index == idx)
-           && _ui_scanModeOk(state.channel.mode))
+           && _ui_scanModeOk(state.channel.mode)
+           && _ui_zoneContains(zone, (uint16_t)idx, state.channel.mode))
             break;
     }
     ui_state.scan_switched = (state.channel.mode != mode);
@@ -3695,6 +3771,19 @@ static bool _ui_scanKey(kbd_msg_t msg, bool *sync_rtx)
     else if((msg.keys & KEY_ENTER) && ui_state.scan_stopped)
     {
         _ui_scanStop();
+    }
+    else if((msg.keys & KEY_HASH) && (state.ui_screen == MAIN_MEM))
+    {
+        uint16_t ci = (uint16_t)state.channel_index;
+        if (ci < 512U)
+            scanSkipMask[ci >> 5] |= (1UL << (ci & 31U));
+        ui_toast("Ch skipped", 800, UI_TOAST_INFO);
+        _ui_scanHop(getTick(), sync_rtx);
+    }
+    else if((msg.keys & KEY_STAR) && (state.ui_screen == MAIN_MEM))
+    {
+        memset(scanSkipMask, 0, sizeof(scanSkipMask));
+        ui_toast("Skip cleared", 800, UI_TOAST_INFO);
     }
     else
     {
@@ -5633,6 +5722,9 @@ static const uint8_t uiModes[] = {
         #ifdef CONFIG_DSTAR
         OPMODE_DSTAR,
         #endif
+        #ifdef CONFIG_POCSAG
+        OPMODE_POCSAG,
+        #endif
 };
 #define UI_MODE_COUNT (sizeof(uiModes) / sizeof(uiModes[0]))
 
@@ -5692,6 +5784,13 @@ static void _ui_setMode(uint8_t next, bool *sync_rtx,
         state.channel.rx_only = 1;
 #endif
         memset(&state.channel.dstar, 0, sizeof(state.channel.dstar));
+    }
+#endif
+#ifdef CONFIG_POCSAG
+    if(next == OPMODE_POCSAG)
+    {
+        state.channel.bandwidth = BW_25;
+        state.channel.rx_only = 1;
     }
 #endif
     *sync_rtx = true;
@@ -8344,7 +8443,7 @@ void ui_updateFSM(bool *sync_rtx)
                         // Save VFO channel
                         state.vfo_channel = state.channel;
                         #ifdef UI_MEMORY_BY_MODE
-                        if(state.channel.mode <= OPMODE_DSTAR)
+                        if(state.channel.mode <= OPMODE_POCSAG)
                         {
                             vfoOfMode[state.channel.mode] = state.channel;
                             vfoOfModeSet[state.channel.mode] = true;
@@ -8695,7 +8794,7 @@ void ui_updateFSM(bool *sync_rtx)
 #endif
                         #ifdef UI_MEMORY_BY_MODE
                         // Remembered for coming back in this mode
-                        if(state.channel.mode <= OPMODE_DSTAR)
+                        if(state.channel.mode <= OPMODE_POCSAG)
                             memoryIndexOfMode[state.channel.mode] =
                                 state.channel_index;
                         _ui_fsm_vfoOfMode();
@@ -10905,6 +11004,10 @@ void ui_updateFSM(bool *sync_rtx)
 #endif
                             case T_CLEAR_IGNORED:
                                 _ui_changeTetraSetting(T_CLEAR_IGNORED, true);
+                                break;
+                            case T_DMO_ONLY:
+                                _ui_changeTetraSetting(T_DMO_ONLY,
+                                    state.settings.tetraDmoOnly == 0);
                                 break;
                             default:
                                 ui_state.edit_mode = true;

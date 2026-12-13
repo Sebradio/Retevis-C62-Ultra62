@@ -11,6 +11,7 @@ export const OPMODE = Object.freeze({
   P25: 7,
   YSF: 8,
   DSTAR: 9,
+  POCSAG: 10,
 });
 
 export const OPMODE_NAME = Object.freeze({
@@ -22,6 +23,7 @@ export const OPMODE_NAME = Object.freeze({
   7: "P25",
   8: "YSF",
   9: "DSTAR",
+  10: "POCSAG",
 });
 
 // Exact 50 CTCSS tones in tenths of Hz (matching scripts/chlist.py & openrtx/src/core/cps.c).
@@ -97,6 +99,7 @@ const OPMODE_BY_MACRO = Object.freeze({
   OPMODE_P25: OPMODE.P25,
   OPMODE_YSF: OPMODE.YSF,
   OPMODE_DSTAR: OPMODE.DSTAR,
+  OPMODE_POCSAG: OPMODE.POCSAG,
 });
 
 const MACROS = new Set([
@@ -609,7 +612,7 @@ export function compileChannelList(model) {
     } else if (ch.bw === 25000 || ch.bandwidth === BW_25) {
       bwByte = BW_25;
     } else if (ch.bw === undefined && ch.bandwidth === undefined) {
-      bwByte = mode === OPMODE.FM || mode === OPMODE.M17 || mode === OPMODE.TETRA ? BW_25 : BW_12_5;
+      bwByte = mode === OPMODE.FM || mode === OPMODE.M17 || mode === OPMODE.TETRA || mode === OPMODE.POCSAG ? BW_25 : BW_12_5;
     } else {
       throw new Error(`channel ${i + 1} (${name}): width must be 12500 or 25000`);
     }

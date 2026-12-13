@@ -9,8 +9,9 @@
 #include "ui/ui_strings.h"
 #include "ui/EnglishStrings.h"
 #include "ui/SpanishStrings.h"
+#include "ui/FrenchStrings.h"
 
-const stringsTable_t languages[NUM_LANGUAGES] = {englishStrings,spanishStrings};
+const stringsTable_t languages[NUM_LANGUAGES] = {englishStrings,spanishStrings,frenchStrings};
 const stringsTable_t* currentLanguage = &languages[0];
 
 int GetEnglishStringTableOffset(const char* text)

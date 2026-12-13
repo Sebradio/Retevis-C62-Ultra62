@@ -2966,6 +2966,9 @@ extern void _ui_drawYsfMain(ui_state_t *ui_state, bool memory);
 #ifdef CONFIG_DSTAR
 extern void _ui_drawDstarMain(ui_state_t *ui_state, bool memory);
 #endif
+#ifdef CONFIG_POCSAG
+extern void _ui_drawPocsagMain(ui_state_t *ui_state, bool memory);
+#endif
 
 /**
  * Main screens drawn by ui_modes.c: FM, M17, DMR, NXDN, P25 and YSF.
@@ -3004,6 +3007,11 @@ static bool _ui_drawModeMain(ui_state_t *ui_state, bool memory)
         #ifdef CONFIG_DSTAR
         case OPMODE_DSTAR:
             _ui_drawDstarMain(ui_state, memory);
+            return true;
+        #endif
+        #ifdef CONFIG_POCSAG
+        case OPMODE_POCSAG:
+            _ui_drawPocsagMain(ui_state, memory);
             return true;
         #endif
         #if defined(CONFIG_UI_FM_SCREEN) && defined(CONFIG_M17)

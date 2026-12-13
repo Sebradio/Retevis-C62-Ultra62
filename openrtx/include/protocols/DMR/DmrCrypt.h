@@ -69,6 +69,15 @@ void dmrCrypt_frame(const uint8_t key[DMR_CRYPT_KEY_BYTES], uint32_t mi,
  */
 bool dmrCrypt_parseKey(const char *text, uint8_t key[DMR_CRYPT_KEY_BYTES]);
 
+/**
+ * Encrypt or decrypt (the same) one AMBE+2 frame's 49 bits using Motorola
+ * Basic Privacy (keys 1..255, 0 = no-op).
+ *
+ * @param keyId: Basic Privacy key index (1..255).
+ * @param ambeD: the 49 bits, one per char, changed in place.
+ */
+void dmrCrypt_basicPrivacy(uint8_t keyId, char ambeD[49]);
+
 #ifdef __cplusplus
 }
 #endif

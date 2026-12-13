@@ -224,7 +224,7 @@ static bool flatMode(enum opmode mode)
     return (mode == OPMODE_M17) || (mode == OPMODE_TETRA)
         || (mode == OPMODE_DMR) || (mode == OPMODE_NXDN)
         || (mode == OPMODE_P25) || (mode == OPMODE_YSF)
-        || (mode == OPMODE_DSTAR);
+        || (mode == OPMODE_DSTAR) || (mode == OPMODE_POCSAG);
 }
 
 /**
@@ -497,6 +497,8 @@ void radio_enableTx()
     if (radioMode == OPMODE_DSTAR)
         return;
 #endif
+    if (radioMode == OPMODE_POCSAG)
+        return;
 #ifdef CONFIG_APRS
     /* APRS transmits on amateur 2 m and 70 cm bands only (belt-and-suspenders
      * hardware guard alongside OpMode_APRS and core/aprs) */

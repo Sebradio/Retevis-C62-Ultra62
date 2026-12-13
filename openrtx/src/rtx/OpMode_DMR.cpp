@@ -502,6 +502,7 @@ void OpMode_DMR::enable()
     txFailed = false;
 #endif
     dmrSpeech_setMode(OPMODE_DMR);
+    dmrSpeech_setBpKey(state.settings.dmrBpKey);
     dmrSpeech_start();
 #ifdef __ZEPHYR__
     if (!rxPrioRaised) {
@@ -725,16 +726,20 @@ static bool txWanted(const rtxStatus_t *rtx)
         return false;
     }
 
-    /* DMR-01: simplex-only guard against repeaters / split frequencies */
+    /* DMR-01: simplex-only guard against repeaters / split frequencies,
+     * unless experimental Split/Repeater TX is enabled in Settings > DMR */
     long long now = getTick();
-    if (rtx->rxFrequency != rtx->txFrequency
-        || bsActive(rtx->rxFrequency, now)
-        || bsActive(rtx->txFrequency, now)) {
+    if (state.settings.dmrRepeaterTx == 0u
+        && (rtx->rxFrequency != rtx->txFrequency
+            || bsActive(rtx->rxFrequency, now)
+            || bsActive(rtx->txFrequency, now))) {
         txFailed = true;
         rtx_setTxRefuse(TX_REFUSE_REPEATER);
         dmrTxBonk();
         return false;
     }
+    dmrTxVoice_setBpKey(state.settings.dmrBpKey);
+    dmrSpeech_setBpKey(state.settings.dmrBpKey);
 
 #ifndef C62_BENCH_TX_DEFAULTS
     /* DMR-05: require a configured DMR radio ID */

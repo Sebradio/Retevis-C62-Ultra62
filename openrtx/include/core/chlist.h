@@ -301,6 +301,21 @@ size_t chlist_p25SiteCcsForFreq(uint32_t freqHz, uint32_t *outHz, size_t max);
  */
 uint32_t chlist_crc32(const void *data, size_t len);
 
+/**
+ * Number of zones in the optional "ZONE" extension block (0 if none).
+ */
+size_t chlist_zoneCount(void);
+
+/**
+ * Name of zone at 0-based index, or NULL if invalid.
+ */
+const char *chlist_zoneName(size_t index);
+
+/**
+ * @return true if 0-based zoneIndex contains channelIndex.
+ */
+bool chlist_zoneContains(size_t zoneIndex, uint16_t channelIndex);
+
 #ifdef __cplusplus
 }
 #endif

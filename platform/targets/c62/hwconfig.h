@@ -110,6 +110,9 @@ extern "C" {
 /* APRS receive (Menu > APRS, core/aprs.h): heard list and buffers in PSRAM */
 #define CONFIG_APRS
 #define CONFIG_APRS_SECTION ".psram_section"
+/* POCSAG receive (protocols/POCSAG/Pocsag.h): decoder & message history in PSRAM */
+#define CONFIG_POCSAG
+#define CONFIG_POCSAG_SECTION ".psram_section"
 
 /* Battery type */
 #define CONFIG_BAT_LIION
