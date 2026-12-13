@@ -9,35 +9,40 @@
  - file, then run the script.
 -->
 
-> **Ultra 62** — multi-mode firmware for the Retevis C62, forked from
-> [Super62](https://github.com/jkzh0u/Super62) / [OpenRTX](https://github.com/OpenRTX/OpenRTX).
-> **[One-Click Web Flasher](https://ralfstingervip.github.io/Retevis-C62-Ultra62/)** ·
-> **[GitHub Repo](https://github.com/ralfstingervip/Retevis-C62-Ultra62)** ·
-> OpenRTX README: [README.md](../README.md) · Source: [scripts/c62/README.md](../scripts/c62/README.md)
+> **Ultra 62 Custom FR** — firmware multi-modes pour le Retevis C62, basé sur
+> [Ultra 62](https://github.com/ralfstingervip/Retevis-C62-Ultra62) / [Super62](https://github.com/jkzh0u/Super62) / [OpenRTX](https://github.com/OpenRTX/OpenRTX).
+> **[Web Flasher en 1 clic](https://sebradio.github.io/Retevis-C62-Ultra62/)** ·
+> **[Dépôt GitHub](https://github.com/Sebradio/Retevis-C62-Ultra62)** ·
+> **[Releases](https://github.com/Sebradio/Retevis-C62-Ultra62/releases)**
 
-# Ultra 62 v2.1 — Multi-Mode Firmware for the Retevis C62
+# Ultra 62 Custom FR — Firmware Multi-Modes pour Retevis C62
 
-**Ultra 62** turns the affordable Retevis C62 handheld into an 8-mode digital
-and analog transceiver/scanner — forked from
-[Super62](https://github.com/jkzh0u/Super62) and
-[OpenRTX](https://github.com/OpenRTX/OpenRTX), and hardware-verified on the
-Retevis C62.
+Cette version personnalisée transforme le **Retevis C62** en un émetteur-récepteur / scanner numérique et analogique complet, avec des ajouts exclusifs en français.
 
-> ### ⚡ [Ultra 62 Browser Suite — Flash, Edit Channels & Live Monitor](https://ralfstingervip.github.io/Retevis-C62-Ultra62/)
-> Everything runs right in **Chrome** or **Edge** (no software to install) across **3 simple tabs**:
-> 1. **[Flash Radio](https://ralfstingervip.github.io/Retevis-C62-Ultra62/#flash)** — Burn Mode guide, 4 MB stock & 64 KB settings/calibration backup/restore, and 1-click flash with automatic MD5 skip (`ultra62-full.bin`, `ultra62-novoice.bin`, or custom `.bin`).
-> 2. **[Channel Editor](https://ralfstingervip.github.io/Retevis-C62-Ultra62/#channels)** — Visual table editor for all 8 modes + talkgroup aliases; read from radio (`0x2C0000`), import/export `.h`, `.bin`, CHIRP CSV, or RadioID CSV, and flash in one click.
-> 3. **[Live Monitor](https://ralfstingervip.github.io/Retevis-C62-Ultra62/#monitor)** — Connect in normal power-on mode for live 160×128 screen mirror (+ PNG screenshot), 8 kHz speaker audio (+ WAV recording), live Radio Settings editor, virtual keypad, and call/APRS log.
+> ### ⚡ [Suite Web Ultra 62 FR — Flasher, Éditer les Canaux & Moniteur Direct](https://sebradio.github.io/Retevis-C62-Ultra62/)
+> Tout fonctionne directement dans **Chrome** ou **Edge** (aucun logiciel à installer) en 3 onglets :
+> 1. **[Flasher Radio](https://sebradio.github.io/Retevis-C62-Ultra62/#flash)** — Guide Mode Burn, sauvegarde/restauration 4 Mo & 64 Ko, et flash en 1 clic du firmware **Ultra 62 Custom FR**.
+> 2. **[Éditeur de Canaux](https://sebradio.github.io/Retevis-C62-Ultra62/#channels)** — Éditeur visuel pour tous les modes (y compris **POCSAG**), import/export `.h`, `.bin`, CHIRP CSV, RadioID CSV, et flash en 1 clic à `0x2C0000`.
+> 3. **[Moniteur Direct](https://sebradio.github.io/Retevis-C62-Ultra62/#monitor)** — Miroir d'écran 160×128 en direct (+ capture PNG), audio 8 kHz (+ enregistrement WAV), réglages radio en direct, clavier virtuel et journal d'appels/APRS.
 >
-> **Prefer a desktop app?** **[C62 Programmer](https://github.com/ralfstingervip/Retevis-C62-Programmer)** is a Windows program for Ultra 62: flash & backup, radio settings, APRS (heard frames to aprs.fi, packets sent from the PC) and a live remote view with keypad.
->
-> **[Releases](https://github.com/ralfstingervip/Retevis-C62-Ultra62/releases)** · **[Changelog](../scripts/c62/CHANGELOG.md)** · **[Flashing Guide](../scripts/c62/FLASHING.md)** · **[First-Flash Checklist](../scripts/c62/FIRST_FLASH.md)** · **[TETRA Manual](../scripts/c62/TETRA.md)** · **[Source Repo](https://github.com/ralfstingervip/Retevis-C62-Ultra62)**
+> **[Releases](https://github.com/Sebradio/Retevis-C62-Ultra62/releases)** · **[Changelog](../scripts/c62/CHANGELOG.md)** · **[Guide de Flash](../scripts/c62/FLASHING.md)** · **[Manuel TETRA](../scripts/c62/TETRA.md)**
 
 ---
 
-## Features at a Glance
+## Nouveautés de cette édition FR (`v2.1.0-fr1`)
 
-### Modes Supported (`Side key + 5` or Mode Picker)
+- **Décodeur POCSAG (RX)** : démodulation 2-FSK **512 / 1200 / 2400 bauds** (auto-détection + polarité auto-inversée) sur la bande de base 48 kHz, correction d'erreurs **BCH(31,21)**, décodage numérique et alphanumérique, historique de 32 messages en PSRAM.
+- **Motorola Basic Privacy (DMR)** : chiffrement/déchiffrement avec les **clés 1 à 255** en RX et TX (`Settings > DMR > Basic Priv`).
+- **Mode Relais / Split DMR** : option `Settings > DMR > Repeater TX` (`Simplex` / `Split` continu).
+- **Zones & Scan des mémoires avancé** : support du bloc `"ZONE"` dans `channels.bin` (et zones automatiques par mode), filtrage par zone (`Settings > Radio > Zone`), exclusion temporaire (`#`) et remise à zéro (`*`) en scan.
+- **TETRA Direct (DMO uniquement)** : option `Settings > TETRA > DMO only` pour verrouiller la réception sur le mode Direct.
+- **Interface & Suite Web en français** : table `FrenchStrings.h` + interface Web traduite.
+
+---
+
+## Fonctionnalités d'origine (Ultra 62 v2.1)
+
+### Modes supportés (`Touche latérale + 5` ou Sélecteur de mode)
 
 - **FM** — Analog RX/TX with CTCSS/DCS tones, repeater shifts, **Monitor** &
   **Reverse** (check repeater input), 12.5 / 25 kHz bandwidth, **TOT** (60 /

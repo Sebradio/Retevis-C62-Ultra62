@@ -1,7 +1,7 @@
 ﻿{
     "version":  "Ultra 62 Custom FR (POCSAG + BP + Zones)",
     "updated":  "2026-12-13",
-    "notes":  "https://github.com/ralfstingervip/Retevis-C62-Ultra62/blob/main/scripts/c62/CHANGELOG.md",
+    "notes":  "https://github.com/Sebradio/Retevis-C62-Ultra62/releases/tag/v2.1.0-fr1",
     "burner":  {
                    "file":  "burner_venus.bin",
                    "size":  38724,
