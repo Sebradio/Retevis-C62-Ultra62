@@ -2460,7 +2460,9 @@ static bool _ui_pocsagKeys(kbd_msg_t msg)
             return true;
         }
         if (pk == KEY_0) {
-            pocsag_nextViewIndex();
+            ui_state.last_main_state = state.ui_screen;
+            ui_state.menu_selected = 0;
+            state.ui_screen = POCSAG_LIST;
             return true;
         }
     }
@@ -3560,8 +3562,27 @@ static void _ui_checkStartChannel(void)
  *
  * @param dir: +1 or -1.
  */
+static bool _ui_zoneContains(uint8_t zone, uint16_t chIdx, uint8_t chMode);
+
 static void _ui_fsm_stepMemory(int dir, bool *sync_rtx)
 {
+    uint8_t zone = state.settings.activeZone;
+    if(zone != 0)
+    {
+        uint16_t count = _ui_scanChannelCount();
+        channel_t ch;
+        int32_t idx = state.channel_index;
+        for(uint16_t tries = 0; tries < count; tries++)
+        {
+            idx = (idx + dir + count) % count;
+            if(_ui_readMemoryChannel((uint16_t)idx, &ch) != -1
+               && _ui_zoneContains(zone, (uint16_t)idx, ch.mode))
+            {
+                _ui_fsm_loadChannel((int16_t)idx, sync_rtx);
+                return;
+            }
+        }
+    }
     int32_t idx = _ui_memoryChannelOfMode(state.channel_index + dir, dir,
                                           state.channel.mode);
     if(idx < 0)
@@ -3575,13 +3596,16 @@ static bool _ui_scanModeOk(uint8_t mode)
 {
     if(state.ui_screen != MAIN_MEM)
         return mode == OPMODE_FM;
-    if(!state.settings.scanAllModes)
+    if(!state.settings.scanAllModes && state.settings.activeZone == 0)
         return mode == ui_state.scan_mode;
     switch(mode)
     {
         case OPMODE_FM:
         #ifdef CONFIG_M17
         case OPMODE_M17:
+        #endif
+        #ifdef CONFIG_TETRA
+        case OPMODE_TETRA:
         #endif
         #ifdef CONFIG_DMR_RX
         case OPMODE_DMR:
@@ -3645,6 +3669,10 @@ static bool _ui_scanHeard(void)
         #ifdef CONFIG_DSTAR
         case OPMODE_DSTAR:
             return dstarStatus_active();
+        #endif
+        #ifdef CONFIG_TETRA
+        case OPMODE_TETRA:
+            return tetraStatus_sync();
         #endif
         default:
             return rtx_rxSquelchOpen();
@@ -7655,6 +7683,9 @@ static bool _ui_repeatScreen()
         case DSTAR_RECENT:
         case SETTINGS_DSTAR:
 #endif
+#ifdef CONFIG_POCSAG
+        case POCSAG_LIST:
+#endif
 #ifdef CONFIG_APRS
         case APRS_MENU:
         case APRS_LIST:
@@ -9070,6 +9101,44 @@ void ui_updateFSM(bool *sync_rtx)
                     state.ui_screen = ui_state.last_main_state;
                 }
                 break;
+#ifdef CONFIG_POCSAG
+            case POCSAG_LIST:
+            {
+                extern bool pocsagDetailOpen;
+                if(msg.long_press)
+                    break;
+                if(!pocsagDetailOpen && (msg.keys & KEY_UP || msg.keys & KNOB_LEFT))
+                {
+                    if(ui_state.menu_selected > 0)
+                        ui_state.menu_selected--;
+                }
+                else if(!pocsagDetailOpen && (msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT))
+                {
+                    if(ui_state.menu_selected + 1 < pocsag_getCount())
+                        ui_state.menu_selected++;
+                }
+                else if(msg.keys & KEY_ENTER)
+                {
+                    if(pocsag_getCount() > 0)
+                        pocsagDetailOpen = !pocsagDetailOpen;
+                }
+                else if(msg.keys & KEY_HASH)
+                {
+                    pocsag_clearHistory();
+                    pocsagDetailOpen = false;
+                    ui_state.menu_selected = 0;
+                    ui_toast("POCSAG efface", 1000, UI_TOAST_INFO);
+                }
+                else if(msg.keys & (KEY_ESC | KEY_0))
+                {
+                    if(pocsagDetailOpen)
+                        pocsagDetailOpen = false;
+                    else
+                        state.ui_screen = ui_state.last_main_state;
+                }
+                break;
+            }
+#endif
             #endif
             #ifdef CONFIG_DSTAR
             // D-STAR recent calls: Up/Down scroll, Enter sets one-shot UR reply
@@ -11861,6 +11930,14 @@ bool ui_updateGUI()
         case SETTINGS_DSTAR:
             _ui_drawSettingsDstar(&ui_state);
             break;
+#endif
+#ifdef CONFIG_POCSAG
+        case POCSAG_LIST:
+        {
+            extern void _ui_drawPocsagList(ui_state_t *ui_state);
+            _ui_drawPocsagList(&ui_state);
+            break;
+        }
 #endif
         case DW_MENU:
             _ui_drawDwMenu(&ui_state);

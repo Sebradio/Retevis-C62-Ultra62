@@ -2434,6 +2434,15 @@ static uint16_t _ui_drawTopPercent(uint16_t right, uint8_t charge)
 
 void _ui_drawMainTop(ui_state_t * ui_state)
 {
+#if CONFIG_SCREEN_HEIGHT > 127
+    /* Motorola MTM800-inspired navy header bar with cyan accent line */
+    static const color_t mtmNavy = { 13, 36, 64, 255 };
+    static const color_t mtmLine = { 58, 120, 184, 255 };
+    point_t hdrPos = { 0, 0 };
+    gfx_drawRect(hdrPos, CONFIG_SCREEN_WIDTH, layout.top_h, mtmNavy, true);
+    point_t hdrRule = { 0, layout.top_h };
+    gfx_drawRect(hdrRule, CONFIG_SCREEN_WIDTH, 1, mtmLine, true);
+#endif
 #ifdef CONFIG_RTC
     // Print clock on top bar
     datetime_t local_time = utcToLocalTime(last_state.time,
@@ -2902,6 +2911,11 @@ void _ui_drawMainBottom()
     uint16_t meter_height = layout.bottom_h;
     point_t meter_pos = { layout.horizontal_pad,
                           CONFIG_SCREEN_HEIGHT - meter_height - layout.bottom_pad};
+#if CONFIG_SCREEN_HEIGHT > 127
+    static const color_t mtmLine = { 58, 120, 184, 255 };
+    point_t footRule = { 0, (uint16_t)(meter_pos.y - 2) };
+    gfx_drawRect(footRule, CONFIG_SCREEN_WIDTH, 1, mtmLine, true);
+#endif
     uint8_t mic_level = platform_getMicLevel();
     switch(last_state.channel.mode)
     {
@@ -2940,6 +2954,12 @@ void _ui_drawMainBottom()
             _ui_drawTetraMeter(meter_pos, meter_width, meter_height, rssi,
                                volume);
             (void) mic_level;
+            break;
+        #endif
+        #ifdef CONFIG_POCSAG
+        case OPMODE_POCSAG:
+            gfx_drawSmeterLevel(meter_pos, meter_width, meter_height,
+                                rssi, mic_level, volume, true);
             break;
         #endif
     }

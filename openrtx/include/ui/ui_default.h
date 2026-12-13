@@ -89,6 +89,7 @@ enum uiScreen
     SETTINGS_DSTAR,
     DSTAR_RECENT,
     DSTAR_REF_PICK,
+    POCSAG_LIST,
     DW_MENU,
     RANGE_SCAN_MENU,
     RANGE_SCAN,

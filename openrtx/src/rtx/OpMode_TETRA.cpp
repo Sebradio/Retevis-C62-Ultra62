@@ -1470,7 +1470,8 @@ void OpMode_TETRA::update(rtxStatus_t *const rtx, const bool newCfg)
 #ifdef CONFIG_TETRA_ROAM
     searching = tetraRoam_searching(&roam);
 #endif
-    if (tetraConfig_follow() && tetraConfig_join() && !searching
+    dmoOnly = (state.settings.tetraDmoOnly != 0u);
+    if (!dmoOnly && tetraConfig_follow() && tetraConfig_join() && !searching
         && tetra_tmo_locked(&tmo)
         && tetraFollow_join(&follower, joinAllowed, getTick())) {
         struct tetraFollowTarget t = tetraFollow_target(&follower);
@@ -1493,10 +1494,11 @@ void OpMode_TETRA::update(rtxStatus_t *const rtx, const bool newCfg)
 #ifdef CONFIG_TETRA_ROAM
     /*
      * With cell tracking off, only a search asked for on the keypad runs,
-     * until it ends
+     * until it ends. In DMO-only mode or while DMO is locked, never roam.
      */
-    if (tetraConfig_roam() || tetraRoam_searching(&roam)
-        || tetraStatus_searchRequests() != searchRequests)
+    if (state.settings.tetraDmoOnly == 0u && !tetra_dmo_locked(&dmo)
+        && (tetraConfig_roam() || tetraRoam_searching(&roam)
+            || tetraStatus_searchRequests() != searchRequests))
         roamStep();
     if (cellMoved) {
         cellMoved = false;

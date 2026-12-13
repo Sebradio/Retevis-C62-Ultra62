@@ -1250,6 +1250,10 @@ summary:focus-visible {
   font-size: 0.78rem;
 }
 
+.col-zone {
+  min-width: 112px;
+}
+
 .col-name {
   min-width: 138px;
 }

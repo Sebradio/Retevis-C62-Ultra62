@@ -448,6 +448,19 @@
           <div id="ch-size-badge" class="size-badge" aria-live="polite">0 channels &middot; 0 B / 64 KB</div>
         </div>
 
+        <!-- Zones Bar -->
+        <div class="editor-toolbar" style="margin-top:6px;">
+          <div class="editor-toolbar-left">
+            <span class="mono-muted" style="font-weight:600;">Zones :</span>
+            <select id="zone-filter-select" class="ch-select sort-select" aria-label="Filtrer par zone">
+              <option value="__ALL__">Toutes les zones</option>
+              <option value="__NONE__">Sans zone</option>
+            </select>
+            <input type="text" id="zone-assign-input" class="ch-input" list="zone-suggestions" maxlength="16" placeholder="Nom de zone (ex: PMR, DMR)" style="width:180px;">
+            <button type="button" id="btn-zone-assign" class="btn btn-secondary btn-sm">Assigner canaux affichés</button>
+          </div>
+        </div>
+
         <div id="ch-validation-error" class="inline-error hidden" role="alert"></div>
         <div id="ch-soft-warnings" class="inline-warn hidden" role="status"></div>
 
@@ -848,6 +861,6 @@
   </div>
 
   <datalist id="zone-suggestions"></datalist>
-  <script type="module" src="./app.js?v=2"></script>
+  <script type="module" src="./app.js?v=3"></script>
 </body>
 </html>

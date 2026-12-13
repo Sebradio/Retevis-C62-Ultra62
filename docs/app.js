@@ -2111,8 +2111,20 @@ function renderChannelsTable() {
   if (dl) {
     dl.innerHTML = Array.from(zoneSet).map((z) => `<option value="${escapeHtml(z)}">`).join('');
   }
+  const zFilterEl = document.getElementById('zone-filter-select');
+  const activeFilter = zFilterEl ? zFilterEl.value : '__ALL__';
+  if (zFilterEl) {
+    const prev = zFilterEl.value;
+    zFilterEl.innerHTML = '<option value="__ALL__">Toutes les zones</option><option value="__NONE__">Sans zone</option>'
+      + Array.from(zoneSet).map((z) => `<option value="${escapeHtml(z)}">${escapeHtml(z)}</option>`).join('');
+    if (prev && Array.from(zFilterEl.options).some((o) => o.value === prev))
+      zFilterEl.value = prev;
+  }
 
   channels.forEach((ch, idx) => {
+    const chZone = String(ch.zone ?? '').trim();
+    if (activeFilter === '__NONE__' && chZone !== '') return;
+    if (activeFilter !== '__ALL__' && activeFilter !== '__NONE__' && chZone !== activeFilter) return;
     const modeKey = getChannelModeKey(ch);
     const tr = document.createElement('tr');
     tr.dataset.chIndex = String(idx);
@@ -4267,6 +4279,32 @@ function init() {
       });
       renderChannelsTable();
       showChResultWithUndo('success', `<div class="result-title">Sorted channels by ${escapeHtml(by)}</div>`);
+    });
+  }
+
+  const zFilter = $('zone-filter-select');
+  if (zFilter) {
+    zFilter.addEventListener('change', () => {
+      renderChannelsTable();
+    });
+  }
+  const btnZoneAssign = $('btn-zone-assign');
+  if (btnZoneAssign) {
+    btnZoneAssign.addEventListener('click', () => {
+      const zName = String($('zone-assign-input')?.value ?? '').trim();
+      const filterVal = zFilter ? zFilter.value : '__ALL__';
+      saveUndoSnapshot();
+      let n = 0;
+      chState.model.channels.forEach((ch) => {
+        const cur = String(ch.zone ?? '').trim();
+        if (filterVal === '__NONE__' && cur !== '') return;
+        if (filterVal !== '__ALL__' && filterVal !== '__NONE__' && cur !== filterVal) return;
+        ch.zone = zName;
+        n++;
+      });
+      renderChannelsTable();
+      updateChannelCompileStatus();
+      showChResultWithUndo('success', `<div class="result-title">${n} canal(aux) assigné(s) à "${escapeHtml(zName || 'Sans zone')}"</div>`);
     });
   }
 

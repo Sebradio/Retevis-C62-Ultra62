@@ -4143,25 +4143,24 @@ void _ui_drawPocsagMain(ui_state_t *ui_state, bool memory)
 
     const char *bMode = (ps.baudMode < 4) ? baudNames[ps.baudMode] : "AUTO";
     size_t cnt = pocsag_getCount();
-    size_t vIdx = pocsag_getViewIndex();
     if (ps.synced) {
-        snprintf(line, sizeof(line), "POCSAG %u%s %u/%u",
+        snprintf(line, sizeof(line), "POCSAG %u%s  [%u]",
                  (unsigned)ps.activeBaud, ps.inverted ? " INV" : "",
-                 (unsigned)(cnt ? (vIdx + 1U) : 0U), (unsigned)cnt);
+                 (unsigned)cnt);
         gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdGood, "%s", line);
     } else {
-        snprintf(line, sizeof(line), "POCSAG [%s] %u/%u",
-                 bMode, (unsigned)(cnt ? (vIdx + 1U) : 0U), (unsigned)cnt);
+        snprintf(line, sizeof(line), "POCSAG [%s]  [%u]",
+                 bMode, (unsigned)cnt);
         gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdGroup, "%s", line);
     }
 
-    if (pocsag_getMessage(vIdx, &msg)) {
+    if (pocsag_getMessage(0, &msg)) {
         char funcCh = (char)('A' + (msg.func & 3U));
         snprintf(line, sizeof(line), "RIC %lu (%c) %ub",
                  (unsigned long)msg.ric, funcCh, (unsigned)msg.baud);
         gfx_print(l2, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdTalk, "%s", line);
 
-        /* Print up to 2 lines of message text across l3 and l4 */
+        /* Print up to 2 lines of the latest message permanently */
         size_t len = strlen(msg.text);
         char row1[26], row2[26];
         snprintf(row1, sizeof(row1), "%.25s", msg.text);
@@ -4171,12 +4170,8 @@ void _ui_drawPocsagMain(ui_state_t *ui_state, bool memory)
             gfx_print(l4, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, "%s",
                       row2);
         } else {
-            _ui_mdFreq(freq, sizeof(freq), state.channel.rx_frequency);
-            if (memory && state.channel.name[0] != '\0')
-                snprintf(line, sizeof(line), "%s  %s", state.channel.name, freq);
-            else
-                snprintf(line, sizeof(line), "%s  MHz", freq);
-            gfx_print(l4, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdMuted, "%s", line);
+            gfx_print(l4, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, mdMuted,
+                      "0:Liste (%u)  *:Baud  #:Eff", (unsigned)cnt);
         }
     } else {
         _ui_mdFreq(freq, sizeof(freq), state.channel.rx_frequency);
@@ -4193,6 +4188,96 @@ void _ui_drawPocsagMain(ui_state_t *ui_state, bool memory)
     }
 
     _ui_drawMainBottom(ui_state);
+}
+
+bool pocsagDetailOpen = false;
+
+void _ui_drawPocsagList(ui_state_t *ui_state)
+{
+    static pocsagMsg_t m;
+    size_t count = pocsag_getCount();
+    long long now = getTick();
+
+    gfx_clearScreen();
+    if (count == 0) {
+        pocsagDetailOpen = false;
+        gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+                  color_white, "Messages POCSAG");
+        gfx_print(layout.line3_pos, layout.line3_font, TEXT_ALIGN_CENTER,
+                  mdMuted, "Aucun message");
+        point_t hint = { 0, (uint16_t)(CONFIG_SCREEN_HEIGHT - 2) };
+        gfx_print(hint, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, mdMuted, "ESC:Retour");
+        return;
+    }
+
+    if (ui_state->menu_selected >= count)
+        ui_state->menu_selected = (uint8_t)(count - 1U);
+
+    if (pocsagDetailOpen && pocsag_getMessage(ui_state->menu_selected, &m)) {
+        char head[32], age[16], row[28];
+        char funcCh = (char)('A' + (m.func & 3U));
+        _ui_mdAge(age, sizeof(age), now - m.timestamp);
+        snprintf(head, sizeof(head), "RIC %lu (%c) %s",
+                 (unsigned long)m.ric, funcCh, age);
+        gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+                  mdTalk, "%s", head);
+
+        uint16_t hs = gfx_getFontHeight(FONT_SIZE_6PT);
+        point_t p = { layout.horizontal_pad, (uint16_t)(layout.top_h + hs + 6) };
+        size_t len = strlen(m.text);
+        for (size_t off = 0; off < len && p.y + 12 < CONFIG_SCREEN_HEIGHT; off += 24) {
+            snprintf(row, sizeof(row), "%.24s", m.text + off);
+            gfx_print(p, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, color_white, "%s", row);
+            p.y += hs + 4;
+        }
+
+        point_t hint = { 0, (uint16_t)(CONFIG_SCREEN_HEIGHT - 2) };
+        gfx_print(hint, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, mdMuted,
+                  "ESC:Liste   #:Effacer");
+        return;
+    }
+
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER, color_white,
+              "POCSAG (%u)", (unsigned)count);
+
+    uint16_t h = gfx_getFontHeight(FONT_SIZE_8PT);
+    uint16_t hs = gfx_getFontHeight(FONT_SIZE_6PT);
+    uint16_t row = h + hs + 6;
+    uint16_t rows = (CONFIG_SCREEN_HEIGHT - layout.top_h - 14) / row;
+    if (rows == 0)
+        rows = 1;
+    uint16_t first = _ui_listFirst(ui_state->menu_selected, rows, (uint16_t)count);
+    point_t pos = { layout.horizontal_pad, (uint16_t)(layout.top_h + h + 4) };
+
+    for (size_t i = first; i < count; i++) {
+        if (pos.y + hs + 10 > CONFIG_SCREEN_HEIGHT)
+            break;
+        if (!pocsag_getMessage(i, &m))
+            break;
+        bool sel = (i == ui_state->menu_selected);
+        char age[16], head[32], line[36];
+        char funcCh = (char)('A' + (m.func & 3U));
+
+        if (sel) {
+            point_t bar = { 0, (uint16_t)(pos.y - h + 2) };
+            gfx_drawRect(bar, CONFIG_SCREEN_WIDTH, row - 1, color_white, true);
+        }
+        _ui_mdAge(age, sizeof(age), now - m.timestamp);
+        snprintf(head, sizeof(head), "%lu (%c) %s",
+                 (unsigned long)m.ric, funcCh, age);
+        gfx_print(pos, FONT_SIZE_8PT, TEXT_ALIGN_LEFT,
+                  sel ? color_black : mdTalk, "%s", head);
+
+        point_t sub = { layout.horizontal_pad, (uint16_t)(pos.y + hs + 2) };
+        snprintf(line, sizeof(line), "%.24s", m.text);
+        gfx_print(sub, FONT_SIZE_6PT, TEXT_ALIGN_LEFT,
+                  sel ? color_black : color_white, "%s", line);
+        pos.y += row;
+    }
+
+    point_t hint = { 0, (uint16_t)(CONFIG_SCREEN_HEIGHT - 2) };
+    gfx_print(hint, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, mdMuted,
+              "OK:Lire  #:Eff  ESC:Ret");
 }
 #endif /* CONFIG_POCSAG */
 
