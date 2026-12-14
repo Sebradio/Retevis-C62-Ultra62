@@ -2436,10 +2436,30 @@ static uint16_t _ui_drawTopPercent(uint16_t right, uint8_t charge)
 void _ui_drawMainTop(ui_state_t * ui_state)
 {
 #if CONFIG_SCREEN_HEIGHT > 127
-    /* Icom ID-52 / Motorola MTM800-inspired slate-navy header with ice-blue rule */
-    static const color_t idNavy = { 11, 28, 48, 255 };
-    static const color_t idIce  = { 79, 168, 255, 255 };
-    static const color_t idZone = { 128, 208, 255, 255 };
+    /* Icom ID-52 inspired framed layout:
+     * 1. Main central slate card (y=20..88) with crisp blue border
+     * 2. Sub-info strip (y=91..110)
+     * 3. Navy header bar (y=0..17) with ice-blue rule
+     */
+    static const color_t idNavy   = { 11, 36, 68, 255 };
+    static const color_t idCard   = { 9, 22, 38, 255 };
+    static const color_t idSub    = { 6, 15, 26, 255 };
+    static const color_t idBorder = { 40, 84, 132, 255 };
+    static const color_t idIce    = { 79, 168, 255, 255 };
+    static const color_t idZone   = { 128, 208, 255, 255 };
+
+    point_t cardPos = { 2, (uint16_t)(layout.top_h + 3) };
+    uint16_t cardH = (uint16_t)(CONFIG_SCREEN_HEIGHT - layout.bottom_h - layout.bottom_pad - layout.top_h - 28);
+    gfx_drawRect(cardPos, CONFIG_SCREEN_WIDTH - 4, cardH, idCard, true);
+    gfx_drawRect(cardPos, CONFIG_SCREEN_WIDTH - 4, cardH, idBorder, false);
+
+    point_t subPos = { 2, (uint16_t)(cardPos.y + cardH + 2) };
+    uint16_t subH = (uint16_t)(CONFIG_SCREEN_HEIGHT - layout.bottom_h - layout.bottom_pad - subPos.y - 3);
+    if (subH > 6) {
+        gfx_drawRect(subPos, CONFIG_SCREEN_WIDTH - 4, subH, idSub, true);
+        gfx_drawRect(subPos, CONFIG_SCREEN_WIDTH - 4, 1, idBorder, true);
+    }
+
     point_t hdrPos = { 0, 0 };
     gfx_drawRect(hdrPos, CONFIG_SCREEN_WIDTH, layout.top_h, idNavy, true);
     point_t hdrRule = { 0, layout.top_h };
@@ -2457,6 +2477,27 @@ void _ui_drawMainTop(ui_state_t * ui_state)
     topFreeRight = CONFIG_SCREEN_WIDTH - layout.horizontal_pad;
 
 #if CONFIG_SCREEN_HEIGHT > 127
+    /* Mode pill badge (Icom ID-52 style) on left */
+    {
+        const char *mTag = "FM";
+        switch (last_state.channel.mode) {
+            case OPMODE_DMR:    mTag = "DMR"; break;
+            case OPMODE_M17:    mTag = "M17"; break;
+            case OPMODE_TETRA:  mTag = "TET"; break;
+            case OPMODE_NXDN:   mTag = "NXD"; break;
+            case OPMODE_P25:    mTag = "P25"; break;
+            case OPMODE_YSF:    mTag = "YSF"; break;
+            case OPMODE_DSTAR:  mTag = "DST"; break;
+            case OPMODE_POCSAG: mTag = "POC"; break;
+            default: break;
+        }
+        uint16_t pw = (uint16_t)(strlen(mTag) * 6 + 6);
+        point_t pill = { topFreeLeft, 2 };
+        gfx_drawRect(pill, pw, (uint16_t)(layout.top_h - 4), idIce, true);
+        point_t pt = { (uint16_t)(topFreeLeft + 3), layout.top_pos.y };
+        gfx_print(pt, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, color_black, "%s", mTag);
+        topFreeLeft += pw + 3;
+    }
     /* Active Zone pill on left (Icom ID-52 style) when a zone is selected */
     if (last_state.settings.activeZone != 0
         && last_state.channel.mode != OPMODE_TETRA) {
@@ -2467,8 +2508,8 @@ void _ui_drawMainTop(ui_state_t * ui_state)
             zn = zones_getName((uint8_t)(z - 1U));
         if (zn != NULL) {
             point_t zp = { topFreeLeft, layout.top_pos.y };
-            gfx_print(zp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, idZone, "Z:%.6s", zn);
-            topFreeLeft += 46;
+            gfx_print(zp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, idZone, "Z:%.5s", zn);
+            topFreeLeft += 38;
         }
     }
     // Left: keypad lock and torch indicator
@@ -2928,9 +2969,12 @@ void _ui_drawMainBottom()
     point_t meter_pos = { layout.horizontal_pad,
                           CONFIG_SCREEN_HEIGHT - meter_height - layout.bottom_pad};
 #if CONFIG_SCREEN_HEIGHT > 127
-    static const color_t mtmLine = { 58, 120, 184, 255 };
-    point_t footRule = { 0, (uint16_t)(meter_pos.y - 2) };
-    gfx_drawRect(footRule, CONFIG_SCREEN_WIDTH, 1, mtmLine, true);
+    static const color_t idNavy = { 11, 36, 68, 255 };
+    static const color_t idIce  = { 79, 168, 255, 255 };
+    point_t footBg = { 0, (uint16_t)(meter_pos.y - 2) };
+    gfx_drawRect(footBg, CONFIG_SCREEN_WIDTH,
+                 (uint16_t)(CONFIG_SCREEN_HEIGHT - footBg.y), idNavy, true);
+    gfx_drawRect(footBg, CONFIG_SCREEN_WIDTH, 1, idIce, true);
 #endif
     uint8_t mic_level = platform_getMicLevel();
     switch(last_state.channel.mode)
