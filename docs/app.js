@@ -4307,6 +4307,45 @@ function init() {
       showChResultWithUndo('success', `<div class="result-title">${n} canal(aux) assigné(s) à "${escapeHtml(zName || 'Sans zone')}"</div>`);
     });
   }
+  const btnZoneRename = $('btn-zone-rename');
+  if (btnZoneRename) {
+    btnZoneRename.addEventListener('click', () => {
+      const oldZ = zFilter ? zFilter.value : '__ALL__';
+      const newZ = String($('zone-assign-input')?.value ?? '').trim();
+      if (oldZ === '__ALL__' || oldZ === '__NONE__' || !newZ) return;
+      saveUndoSnapshot();
+      let n = 0;
+      chState.model.channels.forEach((ch) => {
+        if (String(ch.zone ?? '').trim() === oldZ) {
+          ch.zone = newZ;
+          n++;
+        }
+      });
+      if (zFilter) zFilter.value = '__ALL__';
+      renderChannelsTable();
+      updateChannelCompileStatus();
+      showChResultWithUndo('success', `<div class="result-title">Zone "${escapeHtml(oldZ)}" renommée en "${escapeHtml(newZ)}" (${n} canaux)</div>`);
+    });
+  }
+  const btnZoneDelete = $('btn-zone-delete');
+  if (btnZoneDelete) {
+    btnZoneDelete.addEventListener('click', () => {
+      const oldZ = zFilter ? zFilter.value : '__ALL__';
+      if (oldZ === '__ALL__' || oldZ === '__NONE__') return;
+      saveUndoSnapshot();
+      let n = 0;
+      chState.model.channels.forEach((ch) => {
+        if (String(ch.zone ?? '').trim() === oldZ) {
+          ch.zone = '';
+          n++;
+        }
+      });
+      if (zFilter) zFilter.value = '__ALL__';
+      renderChannelsTable();
+      updateChannelCompileStatus();
+      showChResultWithUndo('success', `<div class="result-title">Zone "${escapeHtml(oldZ)}" supprimée (${n} canaux libérés)</div>`);
+    });
+  }
 
   els.btnChClear.addEventListener('click', () => {
     if (modelIsNonEmpty(chState.model) && !window.confirm('Clear all channels and contact names from the editor?')) {

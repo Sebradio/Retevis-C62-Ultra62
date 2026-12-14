@@ -63,6 +63,7 @@
 #include "core/input.h"
 #include "core/utils.h"
 #include "hwconfig.h"
+#include "core/zones.h"
 #ifdef CONFIG_POCSAG
 #include "protocols/POCSAG/Pocsag.h"
 #endif
@@ -223,6 +224,7 @@ const char *menu_items[] =
 #ifdef CONFIG_MEMCH
     "Channel edit",
 #endif
+    "Zones",
 #ifdef CONFIG_TETRA
     "Messages",
     "Activity",
@@ -2934,8 +2936,7 @@ static void _ui_changeRadioSetting(uint8_t item, int step)
             break;
 #endif
         case R_ZONE: {
-            size_t zc = chlist_zoneCount();
-            uint8_t total = (zc > 0) ? (uint8_t)(1U + zc) : 10U;
+            uint8_t total = (uint8_t)(1U + zones_count() + chlist_zoneCount());
             state.settings.activeZone =
                 (uint8_t)((state.settings.activeZone + total + step) % total);
             break;
@@ -3564,6 +3565,15 @@ static void _ui_checkStartChannel(void)
  */
 static bool _ui_zoneContains(uint8_t zone, uint16_t chIdx, uint8_t chMode);
 
+uint8_t uiZoneSelected = 0;
+uint16_t uiZoneChTotal = 0;
+static bool uiZoneCreating = false;
+
+int _ui_zoneReadCh(uint16_t idx, channel_t *ch)
+{
+    return _ui_readMemoryChannel(idx, ch);
+}
+
 static void _ui_fsm_stepMemory(int dir, bool *sync_rtx)
 {
     uint8_t zone = state.settings.activeZone;
@@ -3684,18 +3694,18 @@ static uint32_t scanSkipMask[16];
 
 static bool _ui_zoneContains(uint8_t zone, uint16_t chIdx, uint8_t chMode)
 {
+    (void)chMode;
     if (zone == 0)
         return true;
+    uint8_t cz = zones_count();
+    if (zone <= cz)
+        return zones_hasChannel((uint8_t)(zone - 1U), chIdx);
 #ifdef CONFIG_CHLIST
-    size_t zc = chlist_zoneCount();
-    if (zc > 0)
-        return chlist_zoneContains((size_t)(zone - 1U), chIdx);
+    uint8_t clIdx = (uint8_t)(zone - 1U - cz);
+    if (clIdx < chlist_zoneCount())
+        return chlist_zoneContains(clIdx, chIdx);
 #endif
-    static const uint8_t vModes[9] = {
-        OPMODE_FM, OPMODE_DMR, OPMODE_M17, OPMODE_TETRA, OPMODE_NXDN,
-        OPMODE_P25, OPMODE_YSF, OPMODE_DSTAR, OPMODE_POCSAG
-    };
-    return (zone <= 9U) ? (chMode == vModes[zone - 1U]) : true;
+    return true;
 }
 
 static bool _ui_scanSkipped(uint16_t idx)
@@ -3938,8 +3948,11 @@ static void _ui_scanTick(long long now, bool *sync_rtx)
     {
         rssi_t carrier = (state.settings.sqlLevel == 0) ? SCAN_CARRIER_DBM
                                                         : sql;
-        long long wait = (state.channel.mode == OPMODE_DMR) ? SCAN_DMR_MS
-                                                            : SCAN_DIGITAL_MS;
+        long long wait = (state.channel.mode == OPMODE_DMR
+                          || state.channel.mode == OPMODE_TETRA
+                          || state.channel.mode == OPMODE_POCSAG)
+                         ? SCAN_DMR_MS
+                         : SCAN_DIGITAL_MS;
         if(ui_state.scan_switched)
             wait += SCAN_SWITCH_SETTLE_MS;
         if((rtx_getRssi() > carrier) && (since < wait))
@@ -7686,6 +7699,10 @@ static bool _ui_repeatScreen()
 #ifdef CONFIG_POCSAG
         case POCSAG_LIST:
 #endif
+        case MENU_ZONES:
+        case ZONE_ACTION:
+        case ZONE_CHANNELS:
+        case ZONE_NAME:
 #ifdef CONFIG_APRS
         case APRS_MENU:
         case APRS_LIST:
@@ -9139,6 +9156,203 @@ void ui_updateFSM(bool *sync_rtx)
                 break;
             }
 #endif
+            case MENU_ZONES:
+            {
+                uint8_t cz = zones_count();
+                size_t clz = 0;
+#ifdef CONFIG_CHLIST
+                clz = chlist_zoneCount();
+#endif
+                uint8_t totalRows = (uint8_t)(2U + cz + clz);
+                if(msg.long_press)
+                    break;
+                if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
+                {
+                    if(ui_state.menu_selected > 0)
+                        ui_state.menu_selected--;
+                }
+                else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
+                {
+                    if(ui_state.menu_selected + 1U < totalRows)
+                        ui_state.menu_selected++;
+                }
+                else if(msg.keys & KEY_ENTER)
+                {
+                    if(ui_state.menu_selected == 0)
+                    {
+                        if(cz >= ZONES_MAX)
+                        {
+                            ui_toast("Max 16 zones", 1200, UI_TOAST_WARN);
+                        }
+                        else
+                        {
+                            uiZoneCreating = true;
+                            _ui_textInputReset(ui_state.new_callsign,
+                                               sizeof(ui_state.new_callsign));
+                            state.ui_screen = ZONE_NAME;
+                        }
+                    }
+                    else if(ui_state.menu_selected == 1)
+                    {
+                        state.settings.activeZone = 0;
+                        ui_toast("Zone: Toutes", 1000, UI_TOAST_OK);
+                        state.ui_screen = MAIN_MEM;
+                        *sync_rtx = true;
+                    }
+                    else
+                    {
+                        uiZoneSelected = (uint8_t)(ui_state.menu_selected - 2U);
+                        ui_state.menu_selected = 0;
+                        state.ui_screen = ZONE_ACTION;
+                    }
+                }
+                else if(msg.keys & KEY_ESC)
+                {
+                    _ui_menuBack(MENU_TOP);
+                }
+                break;
+            }
+            case ZONE_ACTION:
+            {
+                uint8_t cz = zones_count();
+                bool isCustom = (uiZoneSelected < cz);
+                uint8_t maxRow = isCustom ? 4U : 1U;
+                if(msg.long_press)
+                    break;
+                if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
+                {
+                    if(ui_state.menu_selected > 0)
+                        ui_state.menu_selected--;
+                }
+                else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
+                {
+                    if(ui_state.menu_selected < maxRow)
+                        ui_state.menu_selected++;
+                }
+                else if(msg.keys & KEY_ENTER)
+                {
+                    if(ui_state.menu_selected == 0 || ui_state.menu_selected == 1)
+                    {
+                        bool doScan = (ui_state.menu_selected == 1);
+                        state.settings.activeZone = (uint8_t)(uiZoneSelected + 1U);
+                        state.ui_screen = MAIN_MEM;
+                        uint16_t cnt = _ui_scanChannelCount();
+                        channel_t ch;
+                        for(uint16_t i = 0; i < cnt; i++)
+                        {
+                            if(_ui_readMemoryChannel(i, &ch) != -1
+                               && _ui_zoneContains(state.settings.activeZone, i, ch.mode))
+                            {
+                                _ui_fsm_loadChannel((int16_t)i, sync_rtx);
+                                break;
+                            }
+                        }
+                        if(doScan)
+                            _ui_scanStart(sync_rtx);
+                    }
+                    else if(ui_state.menu_selected == 2 && isCustom)
+                    {
+                        uiZoneChTotal = _ui_scanChannelCount();
+                        if(uiZoneChTotal > 255U)
+                            uiZoneChTotal = 255U;
+                        ui_state.menu_selected = 0;
+                        state.ui_screen = ZONE_CHANNELS;
+                    }
+                    else if(ui_state.menu_selected == 3 && isCustom)
+                    {
+                        uiZoneCreating = false;
+                        _ui_textInputReset(ui_state.new_callsign,
+                                           sizeof(ui_state.new_callsign));
+                        const char *cur = zones_getName(uiZoneSelected);
+                        if(cur)
+                            snprintf(ui_state.new_callsign,
+                                     sizeof(ui_state.new_callsign), "%s", cur);
+                        state.ui_screen = ZONE_NAME;
+                    }
+                    else if(ui_state.menu_selected == 4 && isCustom)
+                    {
+                        zones_delete(uiZoneSelected);
+                        if(state.settings.activeZone == (uint8_t)(uiZoneSelected + 1U))
+                            state.settings.activeZone = 0;
+                        ui_state.menu_selected = 0;
+                        state.ui_screen = MENU_ZONES;
+                        ui_toast("Zone supprimee", 1000, UI_TOAST_INFO);
+                    }
+                }
+                else if(msg.keys & KEY_ESC)
+                {
+                    ui_state.menu_selected = (uint8_t)(uiZoneSelected + 2U);
+                    state.ui_screen = MENU_ZONES;
+                }
+                break;
+            }
+            case ZONE_CHANNELS:
+            {
+                if(msg.long_press)
+                    break;
+                if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
+                {
+                    if(ui_state.menu_selected > 0)
+                        ui_state.menu_selected--;
+                }
+                else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
+                {
+                    if(ui_state.menu_selected + 1U < uiZoneChTotal)
+                        ui_state.menu_selected++;
+                }
+                else if(msg.keys & KEY_ENTER)
+                {
+                    if(ui_state.menu_selected < uiZoneChTotal)
+                        zones_toggleChannel(uiZoneSelected, ui_state.menu_selected);
+                }
+                else if(msg.keys & KEY_ESC)
+                {
+                    ui_state.menu_selected = 2;
+                    state.ui_screen = ZONE_ACTION;
+                }
+                break;
+            }
+            case ZONE_NAME:
+            {
+                if(msg.keys & KEY_ENTER)
+                {
+                    _ui_textInputConfirm(ui_state.new_callsign);
+                    if(uiZoneCreating)
+                    {
+                        int nz = zones_add(ui_state.new_callsign);
+                        if(nz >= 0)
+                        {
+                            uiZoneSelected = (uint8_t)nz;
+                            ui_state.menu_selected = 2; /* Canaux */
+                            state.ui_screen = ZONE_ACTION;
+                        }
+                        else
+                        {
+                            state.ui_screen = MENU_ZONES;
+                        }
+                    }
+                    else
+                    {
+                        zones_setName(uiZoneSelected, ui_state.new_callsign);
+                        ui_state.menu_selected = 0;
+                        state.ui_screen = ZONE_ACTION;
+                    }
+                }
+                else if(msg.keys & KEY_ESC)
+                {
+                    state.ui_screen = uiZoneCreating ? MENU_ZONES : ZONE_ACTION;
+                }
+                else if(msg.keys & (KEY_HASH | KEY_LEFT))
+                {
+                    _ui_textInputDel(ui_state.new_callsign);
+                }
+                else if(msg.keys != 0)
+                {
+                    _ui_textInputKeypad(ui_state.new_callsign, ZONES_NAME_LEN,
+                                        msg, false);
+                }
+                break;
+            }
             #endif
             #ifdef CONFIG_DSTAR
             // D-STAR recent calls: Up/Down scroll, Enter sets one-shot UR reply
@@ -10020,6 +10234,10 @@ void ui_updateFSM(bool *sync_rtx)
                             state.ui_screen = CHEDIT_LIST;
                             break;
 #endif
+                        case M_ZONES:
+                            ui_state.menu_selected = 0;
+                            state.ui_screen = MENU_ZONES;
+                            break;
 #ifdef CONFIG_TETRA
                         case M_MESSAGES:
                             ui_state.msg_sel = 0;
@@ -11870,6 +12088,30 @@ bool ui_updateGUI()
         case MENU_CONTACTS:
             _ui_drawMenuContacts(&ui_state);
             break;
+        case MENU_ZONES:
+        {
+            extern void _ui_drawMenuZones(ui_state_t *ui_state);
+            _ui_drawMenuZones(&ui_state);
+            break;
+        }
+        case ZONE_ACTION:
+        {
+            extern void _ui_drawZoneAction(ui_state_t *ui_state);
+            _ui_drawZoneAction(&ui_state);
+            break;
+        }
+        case ZONE_CHANNELS:
+        {
+            extern void _ui_drawZoneChannels(ui_state_t *ui_state);
+            _ui_drawZoneChannels(&ui_state);
+            break;
+        }
+        case ZONE_NAME:
+        {
+            extern void _ui_drawZoneName(ui_state_t *ui_state);
+            _ui_drawZoneName(&ui_state);
+            break;
+        }
 #ifdef CONFIG_GPS
         // GPS menu screen
         case MENU_GPS:

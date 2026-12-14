@@ -265,6 +265,7 @@ static bool memchValidMode(uint8_t mode)
         case OPMODE_P25:
         case OPMODE_YSF:
         case OPMODE_DSTAR:
+        case OPMODE_POCSAG:
             return true;
         default:
             return false;
@@ -773,6 +774,8 @@ void nvm_init()
 #ifdef CONFIG_MEMCH
     memchLoad();
 #endif
+    extern void zones_init(void);
+    zones_init();
 #ifdef CONFIG_TETRA_CALLREC
     callsLoad();
 #endif
@@ -847,4 +850,27 @@ int nvm_writeSettingsAndVfo(const settings_t *settings, const channel_t *vfo)
     }
 
     return nvm_writeSettings(settings);
+}
+
+#define C62_ZONES_OFFSET (MEMCH_BANK0 + 2 * MEMCH_BANK_SIZE)
+#define C62_ZONES_SIZE   4096U
+
+BUILD_ASSERT(C62_EEEP_SIZE + 2 * MEMCH_BANK_SIZE + C62_ZONES_SIZE
+                 <= FIXED_PARTITION_SIZE(storage_partition),
+             "zones outside storage partition");
+
+int zones_nvmRead(void *buf, size_t len)
+{
+    if (!ready || len > C62_ZONES_SIZE)
+        return -1;
+    return nvm_devRead(&eflash, C62_ZONES_OFFSET, buf, len);
+}
+
+int zones_nvmWrite(const void *buf, size_t len)
+{
+    if (!ready || len > C62_ZONES_SIZE)
+        return -1;
+    if (nvm_devErase(&eflash, C62_ZONES_OFFSET, C62_ZONES_SIZE) < 0)
+        return -1;
+    return nvm_devWrite(&eflash, C62_ZONES_OFFSET, buf, len);
 }

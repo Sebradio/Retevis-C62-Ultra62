@@ -90,6 +90,10 @@ enum uiScreen
     DSTAR_RECENT,
     DSTAR_REF_PICK,
     POCSAG_LIST,
+    MENU_ZONES,
+    ZONE_ACTION,
+    ZONE_CHANNELS,
+    ZONE_NAME,
     DW_MENU,
     RANGE_SCAN_MENU,
     RANGE_SCAN,
@@ -151,6 +155,7 @@ enum menuItems
 #ifdef CONFIG_MEMCH
     M_CHEDIT,
 #endif
+    M_ZONES,
 #ifdef CONFIG_TETRA
     M_MESSAGES,
     M_ACTIVITY,

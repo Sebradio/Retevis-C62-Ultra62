@@ -13,6 +13,7 @@
 #include "ui/ui_default.h"
 #include <string.h>
 #include "ui/ui_strings.h"
+#include "core/zones.h"
 #include "core/utils.h"
 #include "ui/utils.h"
 #include "rtx/rtx.h"
@@ -2435,13 +2436,14 @@ static uint16_t _ui_drawTopPercent(uint16_t right, uint8_t charge)
 void _ui_drawMainTop(ui_state_t * ui_state)
 {
 #if CONFIG_SCREEN_HEIGHT > 127
-    /* Motorola MTM800-inspired navy header bar with cyan accent line */
-    static const color_t mtmNavy = { 13, 36, 64, 255 };
-    static const color_t mtmLine = { 58, 120, 184, 255 };
+    /* Icom ID-52 / Motorola MTM800-inspired slate-navy header with ice-blue rule */
+    static const color_t idNavy = { 11, 28, 48, 255 };
+    static const color_t idIce  = { 79, 168, 255, 255 };
+    static const color_t idZone = { 128, 208, 255, 255 };
     point_t hdrPos = { 0, 0 };
-    gfx_drawRect(hdrPos, CONFIG_SCREEN_WIDTH, layout.top_h, mtmNavy, true);
+    gfx_drawRect(hdrPos, CONFIG_SCREEN_WIDTH, layout.top_h, idNavy, true);
     point_t hdrRule = { 0, layout.top_h };
-    gfx_drawRect(hdrRule, CONFIG_SCREEN_WIDTH, 1, mtmLine, true);
+    gfx_drawRect(hdrRule, CONFIG_SCREEN_WIDTH, 1, idIce, true);
 #endif
 #ifdef CONFIG_RTC
     // Print clock on top bar
@@ -2455,6 +2457,20 @@ void _ui_drawMainTop(ui_state_t * ui_state)
     topFreeRight = CONFIG_SCREEN_WIDTH - layout.horizontal_pad;
 
 #if CONFIG_SCREEN_HEIGHT > 127
+    /* Active Zone pill on left (Icom ID-52 style) when a zone is selected */
+    if (last_state.settings.activeZone != 0
+        && last_state.channel.mode != OPMODE_TETRA) {
+        const char *zn = NULL;
+        uint8_t z = last_state.settings.activeZone;
+        uint8_t cz = zones_count();
+        if (z <= cz)
+            zn = zones_getName((uint8_t)(z - 1U));
+        if (zn != NULL) {
+            point_t zp = { topFreeLeft, layout.top_pos.y };
+            gfx_print(zp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, idZone, "Z:%.6s", zn);
+            topFreeLeft += 46;
+        }
+    }
     // Left: keypad lock and torch indicator
     if (ui_state->input_locked == true) {
         point_t p = { topFreeLeft, layout.top_pos.y };

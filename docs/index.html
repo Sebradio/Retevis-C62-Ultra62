@@ -456,8 +456,10 @@
               <option value="__ALL__">Toutes les zones</option>
               <option value="__NONE__">Sans zone</option>
             </select>
-            <input type="text" id="zone-assign-input" class="ch-input" list="zone-suggestions" maxlength="16" placeholder="Nom de zone (ex: PMR, DMR)" style="width:180px;">
-            <button type="button" id="btn-zone-assign" class="btn btn-secondary btn-sm">Assigner canaux affichés</button>
+            <input type="text" id="zone-assign-input" class="ch-input" list="zone-suggestions" maxlength="16" placeholder="Nom de zone (ex: PMR, DMR)" style="width:170px;">
+            <button type="button" id="btn-zone-assign" class="btn btn-secondary btn-sm">Assigner</button>
+            <button type="button" id="btn-zone-rename" class="btn btn-secondary btn-sm">Renommer</button>
+            <button type="button" id="btn-zone-delete" class="btn btn-danger-outline btn-sm">Supprimer zone</button>
           </div>
         </div>
 
@@ -861,6 +863,6 @@
   </div>
 
   <datalist id="zone-suggestions"></datalist>
-  <script type="module" src="./app.js?v=3"></script>
+  <script type="module" src="./app.js?v=4"></script>
 </body>
 </html>

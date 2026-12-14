@@ -309,6 +309,7 @@ target_compile_definitions(app PRIVATE CONFIG_MEMCH)
 # What is changed of a memory channel in the settings kept (core/chedits.h)
 target_sources(app PRIVATE ${OPENRTX_ROOT}/openrtx/src/core/chedits.c)
 target_compile_definitions(app PRIVATE CONFIG_CHEDITS)
+target_sources(app PRIVATE ${OPENRTX_ROOT}/openrtx/src/core/zones.c)
 
 # FM fast copy (CONFIG_FAST_COPY in hwconfig.h)
 target_sources(app PRIVATE ${OPENRTX_ROOT}/openrtx/src/core/fast_copy.c)

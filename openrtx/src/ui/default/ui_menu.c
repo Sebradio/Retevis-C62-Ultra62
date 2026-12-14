@@ -15,6 +15,7 @@
 #ifdef CONFIG_CHLIST
 #include "core/chlist.h"
 #endif
+#include "core/zones.h"
 #ifdef CONFIG_DMR_TX
 #include "protocols/DMR/DmrTx.h"
 #endif
@@ -699,22 +700,24 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
         case R_ZONE: {
             uint8_t z = last_state.settings.activeZone;
             if (z == 0) {
-                sniprintf(buf, max_len, "All");
+                sniprintf(buf, max_len, "Toutes");
+                return 0;
+            }
+            uint8_t cz = zones_count();
+            if (z <= cz) {
+                const char *zn = zones_getName((uint8_t)(z - 1U));
+                sniprintf(buf, max_len, "%s", zn ? zn : "Toutes");
                 return 0;
             }
 #ifdef CONFIG_CHLIST
-            if (chlist_zoneCount() > 0) {
-                const char *zn = chlist_zoneName((size_t)(z - 1U));
-                sniprintf(buf, max_len, "%s", zn ? zn : "All");
+            uint8_t clIdx = (uint8_t)(z - 1U - cz);
+            if (clIdx < chlist_zoneCount()) {
+                const char *zn = chlist_zoneName(clIdx);
+                sniprintf(buf, max_len, "%s", zn ? zn : "Toutes");
                 return 0;
             }
 #endif
-            static const char *const vZoneNames[9] = {
-                "FM", "DMR", "M17", "TETRA", "NXDN",
-                "P25", "YSF", "D-STAR", "POCSAG"
-            };
-            sniprintf(buf, max_len, "%s",
-                      (z <= 9U) ? vZoneNames[z - 1U] : "All");
+            sniprintf(buf, max_len, "Toutes");
             return 0;
         }
         case R_DIG_RX_BOOST: {
@@ -3850,4 +3853,149 @@ bool _ui_drawMacroMenu(ui_state_t* ui_state)
     // Draw S-meter bar
     _ui_drawMainBottom();
     return true;
+}
+
+extern uint8_t uiZoneSelected;
+extern uint16_t uiZoneChTotal;
+extern int _ui_zoneReadCh(uint16_t idx, channel_t *ch);
+
+static const char *_ui_zoneModeTag(uint8_t mode)
+{
+    switch (mode) {
+        case OPMODE_FM:     return "FM";
+        case OPMODE_DMR:    return "DMR";
+        case OPMODE_M17:    return "M17";
+        case OPMODE_TETRA:  return "TET";
+        case OPMODE_NXDN:   return "NXD";
+        case OPMODE_P25:    return "P25";
+        case OPMODE_YSF:    return "YSF";
+        case OPMODE_DSTAR:  return "DST";
+        case OPMODE_POCSAG: return "POC";
+        default:            return "?";
+    }
+}
+
+static int _ui_menuZonesEntry(char *buf, uint8_t max_len, uint8_t index)
+{
+    uint8_t cz = zones_count();
+    size_t clz = 0;
+#ifdef CONFIG_CHLIST
+    clz = chlist_zoneCount();
+#endif
+    if (index == 0) {
+        sniprintf(buf, max_len, "+ Nouvelle zone");
+        return 0;
+    }
+    if (index == 1) {
+        sniprintf(buf, max_len, "%sToutes",
+                  (last_state.settings.activeZone == 0) ? "* " : "");
+        return 0;
+    }
+    uint8_t pos = (uint8_t)(index - 2U);
+    if (pos < cz) {
+        const char *n = zones_getName(pos);
+        bool act = (last_state.settings.activeZone == (uint8_t)(pos + 1U));
+        sniprintf(buf, max_len, "%s%s (%u)", act ? "* " : "",
+                  n ? n : "Zone", (unsigned)zones_channelCount(pos));
+        return 0;
+    }
+    pos -= cz;
+    if (pos < clz) {
+#ifdef CONFIG_CHLIST
+        const char *n = chlist_zoneName(pos);
+        bool act = (last_state.settings.activeZone == (uint8_t)(cz + pos + 1U));
+        sniprintf(buf, max_len, "%s%s [PC]", act ? "* " : "", n ? n : "Zone");
+        return 0;
+#endif
+    }
+    return -1;
+}
+
+void _ui_drawMenuZones(ui_state_t *ui_state)
+{
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "Zones (%u)", (unsigned)zones_count());
+    _ui_drawMenuList(ui_state->menu_selected, _ui_menuZonesEntry);
+}
+
+static int _ui_zoneActionEntry(char *buf, uint8_t max_len, uint8_t index)
+{
+    uint8_t cz = zones_count();
+    bool isCustom = (uiZoneSelected < cz);
+    switch (index) {
+        case 0: sniprintf(buf, max_len, "Activer zone"); return 0;
+        case 1: sniprintf(buf, max_len, "Scanner zone"); return 0;
+        case 2:
+            if (!isCustom) return -1;
+            sniprintf(buf, max_len, "Canaux (%u)",
+                      (unsigned)zones_channelCount(uiZoneSelected));
+            return 0;
+        case 3:
+            if (!isCustom) return -1;
+            sniprintf(buf, max_len, "Renommer");
+            return 0;
+        case 4:
+            if (!isCustom) return -1;
+            sniprintf(buf, max_len, "Supprimer");
+            return 0;
+        default: return -1;
+    }
+}
+
+void _ui_drawZoneAction(ui_state_t *ui_state)
+{
+    uint8_t cz = zones_count();
+    const char *title = (uiZoneSelected < cz)
+        ? zones_getName(uiZoneSelected)
+        :
+#ifdef CONFIG_CHLIST
+        chlist_zoneName((size_t)(uiZoneSelected - cz));
+#else
+        "Zone";
+#endif
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "%s", title ? title : "Zone");
+    _ui_drawMenuList(ui_state->menu_selected, _ui_zoneActionEntry);
+}
+
+static int _ui_zoneChannelsEntry(char *buf, uint8_t max_len, uint8_t index)
+{
+    if (index >= uiZoneChTotal)
+        return -1;
+    channel_t ch;
+    if (_ui_zoneReadCh(index, &ch) < 0)
+        return -1;
+    bool inZ = zones_hasChannel(uiZoneSelected, index);
+    sniprintf(buf, max_len, "%s[%s] %s",
+              inZ ? "[X]" : "[ ]", _ui_zoneModeTag(ch.mode), ch.name);
+    return 0;
+}
+
+void _ui_drawZoneChannels(ui_state_t *ui_state)
+{
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "Canaux (%u)",
+              (unsigned)zones_channelCount(uiZoneSelected));
+    _ui_drawMenuList(ui_state->menu_selected, _ui_zoneChannelsEntry);
+}
+
+void _ui_drawZoneName(ui_state_t *ui_state)
+{
+    static const color_t muted = { 150, 150, 150, 255 };
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "Nom de zone");
+    uint16_t rw = CONFIG_SCREEN_WIDTH - (layout.horizontal_pad * 2);
+    uint16_t rh = (CONFIG_SCREEN_HEIGHT - (layout.top_h + layout.bottom_h)) / 2;
+    point_t org = { (CONFIG_SCREEN_WIDTH - rw) / 2,
+                    (CONFIG_SCREEN_HEIGHT - rh) / 2 };
+    gfx_drawRect(org, rw, rh, color_white, false);
+    gfx_print(layout.line3_pos, layout.input_font, TEXT_ALIGN_CENTER,
+              color_white, "%s_", ui_state->new_callsign);
+    point_t hint = { 0, (uint16_t)(CONFIG_SCREEN_HEIGHT - 2) };
+    gfx_print(hint, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, muted,
+              "OK:Valider  ESC:Annuler");
 }
