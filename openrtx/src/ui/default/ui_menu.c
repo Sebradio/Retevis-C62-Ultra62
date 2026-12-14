@@ -730,6 +730,10 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
             sniprintf(buf, max_len, "Toutes");
             return 0;
         }
+        case R_SMETER:
+            sniprintf(buf, max_len, "%s",
+                      last_state.settings.smeterStyle ? "Aiguille" : "Bargraphe");
+            return 0;
         case R_DIG_RX_BOOST: {
             static const char *const bNames[3] = { "0 dB", "+3 dB", "+6 dB" };
             uint8_t b = last_state.settings.digRxBoost;

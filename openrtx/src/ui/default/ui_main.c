@@ -2221,6 +2221,10 @@ static void _ui_drawTetraBar(point_t pos, uint16_t width, uint16_t height,
  * each on a labelled bar. Signal and decoding are a traffic light: green
  * when good, yellow when fair, red when poor.
  */
+extern void ui_drawVintageSmeter(point_t pos, uint16_t width, uint16_t height,
+                                 unsigned slevel, unsigned maxS, unsigned mark,
+                                 bool tx);
+
 static void _ui_drawTetraMeter(point_t pos, uint16_t width, uint16_t height,
                                rssi_t rssi, uint8_t volume)
 {
@@ -2234,6 +2238,10 @@ static void _ui_drawTetraMeter(point_t pos, uint16_t width, uint16_t height,
         quality = (ts.phaseErr <= 10) ? 255
                                        : (45 - ts.phaseErr) * 255 / 35;
     unsigned slevel = rssiToSlevel(rssi);
+    if (last_state.settings.smeterStyle) {
+        ui_drawVintageSmeter(pos, width, height, slevel, 11, 0, false);
+        return;
+    }
 
     // A thin volume bar, then the two readings, evenly spaced
     const uint16_t gap = 3;

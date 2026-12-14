@@ -1,7 +1,7 @@
 ﻿{
-    "version":  "Ultra 62 Custom FR (v2.1.0-fr5)",
+    "version":  "Ultra 62 Custom FR (v2.1.0-fr6)",
     "updated":  "2026-12-14",
-    "notes":  "https://github.com/Sebradio/Retevis-C62-Ultra62/releases/tag/v2.1.0-fr5",
+    "notes":  "https://github.com/Sebradio/Retevis-C62-Ultra62/releases/tag/v2.1.0-fr6",
     "burner":  {
                    "file":  "burner_venus.bin",
                    "size":  38724,
@@ -22,8 +22,8 @@
                          "description":  "Firmware personnalisé avec décodeur POCSAG (512/1200/2400), Motorola Basic Privacy (clés 1-255), mode Split DMR, Zones \u0026 Scan avancé, verrouillage TETRA DMO, D-STAR, P25, YSF, NXDN, M17, APRS et FM.",
                          "file":  "ultra62-full.bin",
                          "address":  0,
-                         "size":  956444,
-                         "md5":  "6ebf1d3282439363590219d0fc913627"
+                         "size":  957900,
+                         "md5":  "dd87436833e67d68755f07d7941bf3c7"
                      },
                      {
                          "id":  "novoice",

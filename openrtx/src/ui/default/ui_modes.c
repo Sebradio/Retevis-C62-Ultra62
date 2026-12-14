@@ -281,10 +281,128 @@ static void _ui_mdPowerStr(char *buf, size_t len, const channel_t *ch)
  * One labelled bar of the meter: the label on the left, then a track
  * filled to value / max.
  */
+static void _ui_mdDrawGradSigBar(point_t pos, uint16_t width, uint16_t height,
+                                 uint16_t labelWidth, unsigned value,
+                                 unsigned max)
+{
+    static const color_t colLow  = {  56, 189, 248, 255 }; /* Cyan S1..S4 */
+    static const color_t colMid  = {  74, 222, 128, 255 }; /* Vert S5..S8 */
+    static const color_t colS9   = { 250, 180,  19, 255 }; /* Ambre S9 */
+    static const color_t colHigh = { 248,  90,  90, 255 }; /* Rouge +10/+20 */
+
+    point_t text = { pos.x, (uint16_t)(pos.y + height) };
+    point_t bar  = { (uint16_t)(pos.x + labelWidth), pos.y };
+    uint16_t barWidth = width - labelWidth;
+    unsigned segs = (max > 0) ? max : 11u;
+
+    gfx_print(text, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, mdMuted, "SIG");
+    if (value > segs)
+        value = segs;
+
+    for (unsigned i = 0; i < segs; i++) {
+        uint16_t x0 = (uint16_t)(bar.x + (uint32_t)i * barWidth / segs);
+        uint16_t x1 = (uint16_t)(bar.x + (uint32_t)(i + 1u) * barWidth / segs);
+        uint16_t sw = (x1 > x0 + 1u) ? (uint16_t)(x1 - x0 - 1u) : 1u;
+        color_t c = mdTrack;
+        if (i < value) {
+            c = (i < 4u) ? colLow
+              : (i < 8u) ? colMid
+              : (i == 8u) ? colS9 : colHigh;
+        }
+        point_t sp = { x0, bar.y };
+        gfx_drawRect(sp, sw, height, c, true);
+        /* Graduation tick on S1, S3, S5, S7, S9, +20 */
+        if ((i % 2u == 0u) || (i == segs - 1u)) {
+            point_t t0 = { x0, (uint16_t)(bar.y + height) };
+            point_t t1 = { x0, (uint16_t)(bar.y + height + 1u) };
+            gfx_drawLine(t0, t1, mdMuted);
+        }
+    }
+}
+
+void ui_drawVintageSmeter(point_t pos, uint16_t width, uint16_t height,
+                          unsigned slevel, unsigned maxS, unsigned mark,
+                          bool tx)
+{
+    static const color_t dialBg     = {  20,  24,  32, 255 };
+    static const color_t dialBorder = { 175, 155, 105, 255 };
+    static const color_t arcNorm    = {  74, 222, 128, 255 };
+    static const color_t arcOver    = { 248,  90,  90, 255 };
+    static const color_t needleCol  = { 255, 120,  50, 255 };
+
+    if (maxS == 0u)
+        maxS = 11u;
+    if (slevel > maxS)
+        slevel = maxS;
+
+    gfx_drawRect(pos, width, height, dialBg, true);
+    gfx_drawRect(pos, width, height, dialBorder, false);
+
+    float cx = (float)pos.x + (float)width * 0.5f;
+    float cy = (float)pos.y + (float)height + 12.0f;
+    float r  = (float)height + 8.0f;
+    float rIn = r - ((float)height - 6.0f);
+    if (rIn < 6.0f)
+        rIn = 6.0f;
+
+    const float aMin = -0.85f;
+    const float aMax =  0.85f;
+
+    /* Scale arc & graduation ticks */
+    for (unsigned i = 0; i <= 22u; i++) {
+        float a = aMin + (aMax - aMin) * ((float)i / 22.0f);
+        float sa = sinf(a);
+        float ca = cosf(a);
+        color_t ac = (i >= 18u) ? arcOver : arcNorm;
+        float tickLen = (i % 4u == 0u || i == 18u || i == 22u) ? 4.0f : 2.0f;
+        point_t p0 = { (uint16_t)(cx + r * sa), (uint16_t)(cy - r * ca) };
+        point_t p1 = { (uint16_t)(cx + (r - tickLen) * sa),
+                       (uint16_t)(cy - (r - tickLen) * ca) };
+        gfx_drawLine(p0, p1, ac);
+    }
+
+    /* Squelch marker on arc */
+    if (mark > 0u && mark <= maxS) {
+        float ma = aMin + (aMax - aMin) * ((float)mark / (float)maxS);
+        point_t m0 = { (uint16_t)(cx + (r + 1.0f) * sinf(ma)),
+                       (uint16_t)(cy - (r + 1.0f) * cosf(ma)) };
+        point_t m1 = { (uint16_t)(cx + (r - 5.0f) * sinf(ma)),
+                       (uint16_t)(cy - (r - 5.0f) * cosf(ma)) };
+        gfx_drawLine(m0, m1, yellow_fab413);
+    }
+
+    /* Pivoting needle */
+    float na = aMin + (aMax - aMin) * ((float)slevel / (float)maxS);
+    float nsa = sinf(na);
+    float nca = cosf(na);
+    point_t nb = { (uint16_t)(cx + rIn * nsa), (uint16_t)(cy - rIn * nca) };
+    point_t nt = { (uint16_t)(cx + (r - 2.0f) * nsa),
+                   (uint16_t)(cy - (r - 2.0f) * nca) };
+    gfx_drawLine(nb, nt, needleCol);
+    nb.x++;
+    nt.x++;
+    gfx_drawLine(nb, nt, needleCol);
+
+    /* Labels inside corners */
+    point_t lPos = { (uint16_t)(pos.x + 3u), (uint16_t)(pos.y + 8u) };
+    gfx_print(lPos, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, dialBorder,
+              tx ? "TX" : "SIG");
+    point_t sPos = { (uint16_t)(pos.x + 3u), (uint16_t)(pos.y + height - 3u) };
+    gfx_print(sPos, FONT_SIZE_5PT, TEXT_ALIGN_LEFT,
+              (slevel >= 9u) ? arcOver : arcNorm, "S%u", slevel);
+    point_t rPos = { (uint16_t)(pos.x + width - 3u),
+                     (uint16_t)(pos.y + height - 3u) };
+    gfx_print(rPos, FONT_SIZE_5PT, TEXT_ALIGN_RIGHT, arcOver, "+20");
+}
+
 static void _ui_mdBar(point_t pos, uint16_t width, uint16_t height,
                       uint16_t labelWidth, const char *label, unsigned value,
                       unsigned max, color_t color)
 {
+    if (strcmp(label, "SIG") == 0) {
+        _ui_mdDrawGradSigBar(pos, width, height, labelWidth, value, max);
+        return;
+    }
     point_t text = { pos.x, (uint16_t)(pos.y + height) };
     point_t bar = { (uint16_t)(pos.x + labelWidth), pos.y };
     uint16_t barWidth = width - labelWidth;
@@ -348,6 +466,11 @@ static void _ui_mdMeter(const char *l1, unsigned v1, unsigned max1, color_t c1,
     const uint16_t gap = 3;
 
     _ui_mdMeterArea(&pos, &width, &height);
+    if (last_state.settings.smeterStyle && (strcmp(l1, "SIG") == 0)) {
+        ui_drawVintageSmeter(pos, width, height, v1, max1, mark,
+                             (strcmp(l2, "MIC") == 0));
+        return;
+    }
     uint16_t label = gfx_getTextWidth(FONT_SIZE_5PT, "VOL") + 4;
 #ifdef CONFIG_VOLUME_NOT_READ
     /* The knob sets the volume in hardware: nothing to show */
@@ -471,6 +594,20 @@ static void _ui_mdLines(point_t *big, point_t *small)
     big->y -= 6;
     small->y -= 3;
 #endif
+}
+
+static void _ui_mdDrawMemTitle(point_t big, color_t color,
+                               const char *name, const char *freq)
+{
+    static const color_t memFreqCol = { 110, 210, 255, 255 };
+    point_t namePos = { big.x, (uint16_t)(big.y - 6) };
+    _ui_mdBigLine(namePos, FONT_SIZE_12PT, 0, NULL, color, name, color);
+    if (freq != NULL && freq[0] != '\0') {
+        point_t freqPos = { (uint16_t)(CONFIG_SCREEN_WIDTH / 2),
+                            (uint16_t)(big.y + 4) };
+        gfx_print(freqPos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER,
+                  memFreqCol, "%s MHz", freq);
+    }
 }
 
 #if defined(CONFIG_DMR_RX) || defined(CONFIG_APRS) \
@@ -640,7 +777,7 @@ void _ui_drawFmMain(ui_state_t *ui_state, bool memory)
     freq_t txShow = rev ? ch->rx_frequency : ch->tx_frequency;
     _ui_mdFreq(freq, sizeof(freq), tx ? txShow : rxShow);
     if (memory) {
-        _ui_mdBigLine(big, FONT_SIZE_16PT, 0, NULL, color, ch->name, color);
+        _ui_mdDrawMemTitle(big, color, ch->name, freq);
         snprintf(text, sizeof(text), "Ch %u  %s", last_state.channel_number,
                  freq);
     } else {
@@ -805,7 +942,7 @@ void _ui_drawM17Main(ui_state_t *ui_state, bool memory)
             ui_state->m17_meta_text_scroll_position = 0;
         color_t color = tx ? mdTx : color_white;
         if (memory) {
-            _ui_mdBigLine(big, FONT_SIZE_16PT, 0, NULL, color, ch->name, color);
+            _ui_mdDrawMemTitle(big, color, ch->name, freq);
             snprintf(text, sizeof(text), "Ch %u  %s", last_state.channel_number,
                      freq);
         } else {
@@ -2495,8 +2632,7 @@ void _ui_drawDmrMain(ui_state_t *ui_state, bool memory)
     _ui_mdFreq(freq, sizeof(freq), hz);
 
     if (memory)
-        _ui_mdBigLine(big, FONT_SIZE_16PT, 0, NULL, color_white,
-                      last_state.channel.name, color_white);
+        _ui_mdDrawMemTitle(big, color_white, last_state.channel.name, freq);
     else
         _ui_mdBigFreq(big, hz, color_white);
 
@@ -2812,8 +2948,7 @@ void _ui_drawNxdnMain(ui_state_t *ui_state, bool memory)
     _ui_mdFreq(freq, sizeof(freq), hz);
 
     if (memory)
-        _ui_mdBigLine(big, FONT_SIZE_16PT, 0, NULL, color_white,
-                      last_state.channel.name, color_white);
+        _ui_mdDrawMemTitle(big, color_white, last_state.channel.name, freq);
     else
         _ui_mdBigFreq(big, hz, color_white);
 
@@ -3150,8 +3285,7 @@ void _ui_drawP25Main(ui_state_t *ui_state, bool memory)
     _ui_mdFreq(freq, sizeof(freq), hz);
 
     if (memory)
-        _ui_mdBigLine(big, FONT_SIZE_16PT, 0, NULL, color_white,
-                      last_state.channel.name, color_white);
+        _ui_mdDrawMemTitle(big, color_white, last_state.channel.name, freq);
     else
         _ui_mdBigFreq(big, hz, color_white);
 
@@ -3637,8 +3771,7 @@ void _ui_drawYsfMain(ui_state_t *ui_state, bool memory)
     _ui_mdFreq(freq, sizeof(freq), hz);
 
     if (memory)
-        _ui_mdBigLine(big, FONT_SIZE_16PT, 0, NULL, color_white,
-                      last_state.channel.name, color_white);
+        _ui_mdDrawMemTitle(big, color_white, last_state.channel.name, freq);
     else
         _ui_mdBigFreq(big, hz, color_white);
 
@@ -4003,8 +4136,7 @@ void _ui_drawDstarMain(ui_state_t *ui_state, bool memory)
     _ui_mdFreq(freq, sizeof(freq), hz);
 
     if (memory)
-        _ui_mdBigLine(big, FONT_SIZE_16PT, 0, NULL, color_white,
-                      last_state.channel.name, color_white);
+        _ui_mdDrawMemTitle(big, color_white, last_state.channel.name, freq);
     else
         _ui_mdBigFreq(big, hz, color_white);
 

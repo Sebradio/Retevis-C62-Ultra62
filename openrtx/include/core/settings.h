@@ -152,7 +152,8 @@ typedef struct
              nxdnHideEnc   : 1,   // Encrypted calls not shown or saved
              nxdnAdmit     : 2,   // NXDN TX admit: 0 always, 1 ch free, 2 RAN free
              scanHold      : 2,   // Scan carrier hold: 0=2s, 1=1s, 2=3s, 3=5s
-             _nxdnReserved : 2;
+             smeterStyle   : 1,   // S-meter style: 0=Bargraph, 1=Vintage needle
+             _nxdnReserved : 1;
     /* NXDN transmission, in every build; zero means the default */
     uint8_t  nxdnTxRan;           // RAN sent + 1, 0 for RAN 1
     uint16_t nxdnTxTg;            // Talkgroup called, 0 for 1
@@ -316,6 +317,7 @@ static const settings_t default_settings =
     0,                            // NXDN encrypted calls shown
     0,                            // NXDN admit always
     0,                            // Scan carrier hold 2s
+    0,                            // S-meter bargraph
     0,                            // not used
     0,                            // NXDN RAN 1 sent
     0,                            // NXDN talkgroup 1 called

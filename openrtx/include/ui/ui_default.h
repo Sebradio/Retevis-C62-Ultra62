@@ -304,6 +304,7 @@ enum settingsRadioItems
     R_CLEAR_SKIP,
 #endif
     R_ZONE,
+    R_SMETER,
     R_DIG_RX_BOOST,
     R_DIG_MIC_GAIN,
     R_STARTUP_SND,

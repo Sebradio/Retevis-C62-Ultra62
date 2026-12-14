@@ -324,6 +324,7 @@ const char *settings_radio_items[] =
     "Exclus def",
 #endif
     "Zone",
+    "S-metre",
     "Dig RX boost",
     "Dig mic gain",
     "Startup snd",
@@ -2951,6 +2952,9 @@ static void _ui_changeRadioSetting(uint8_t item, int step)
                 (uint8_t)((state.settings.activeZone + total + step) % total);
             break;
         }
+        case R_SMETER:
+            state.settings.smeterStyle = !state.settings.smeterStyle;
+            break;
         case R_DIG_RX_BOOST:
             state.settings.digRxBoost =
                 (uint8_t)((state.settings.digRxBoost + 3 + step) % 3);
@@ -3984,13 +3988,22 @@ static void _ui_scanTick(long long now, bool *sync_rtx)
         rssi_t carrier = (state.settings.sqlLevel == 0) ? SCAN_CARRIER_DBM
                                                         : sql;
         long long wait = (state.channel.mode == OPMODE_DMR
-                          || state.channel.mode == OPMODE_TETRA
                           || state.channel.mode == OPMODE_POCSAG)
                          ? SCAN_DMR_MS
                          : SCAN_DIGITAL_MS;
+        bool hasSig = (rtx_getRssi() > carrier);
+#ifdef CONFIG_TETRA
+        if (state.channel.mode == OPMODE_TETRA) {
+            struct tetraStatus ts;
+            tetra_getStatus(&ts);
+            wait = ts.sync ? 1500 : 500;
+            if (ts.sync)
+                hasSig = true;
+        }
+#endif
         if(ui_state.scan_switched)
             wait += SCAN_SWITCH_SETTLE_MS;
-        if((rtx_getRssi() > carrier) && (since < wait))
+        if(hasSig && (since < wait))
             return;
     }
 
@@ -10943,6 +10956,7 @@ void ui_updateFSM(bool *sync_rtx)
                     _ui_menuDown(_ui_radioRows(state.ui_screen));
                 else if(msg.keys & KEY_ENTER) {
                     if((item == R_STARTUP_SND) || (item == R_KEY_BEEP)
+                       || (item == R_SMETER)
 #ifdef CONFIG_SCAN
                        || (item == R_SCAN_MODES)
                        || (item == R_SCAN_HOLD)
