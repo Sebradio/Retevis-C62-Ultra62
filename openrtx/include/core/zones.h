@@ -39,6 +39,11 @@ bool zones_hasChannel(uint8_t idx, uint16_t chIdx);
 void zones_toggleChannel(uint8_t idx, uint16_t chIdx);
 uint16_t zones_channelCount(uint8_t idx);
 
+bool zones_isPermSkipped(uint16_t chIdx);
+void zones_setPermSkip(uint16_t chIdx, bool skip);
+void zones_clearPermSkip(void);
+uint16_t zones_permSkipCount(void);
+
 /* Platform flash hooks (implemented in nvmem_c62.c) */
 int zones_nvmRead(void *buf, size_t len);
 int zones_nvmWrite(const void *buf, size_t len);

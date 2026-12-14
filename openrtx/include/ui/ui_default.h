@@ -300,6 +300,8 @@ enum settingsRadioItems
 #ifdef CONFIG_SCAN
     R_SCAN_RESUME,
     R_SCAN_MODES,
+    R_SCAN_HOLD,
+    R_CLEAR_SKIP,
 #endif
     R_ZONE,
     R_DIG_RX_BOOST,

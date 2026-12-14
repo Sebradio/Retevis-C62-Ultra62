@@ -10,7 +10,7 @@
 #include "core/zones.h"
 
 #define ZONES_MAGIC   0x4E4F5A4FU /* "OZON" */
-#define ZONES_VERSION 1U
+#define ZONES_VERSION 2U
 
 typedef struct
 {
@@ -20,6 +20,7 @@ typedef struct
     uint32_t     crc;
     uint32_t     reserved;
     zoneRecord_t zones[ZONES_MAX];
+    uint32_t     permSkip[ZONES_MASK_WORDS];
 }
 zoneStore_t;
 
@@ -52,12 +53,24 @@ void zones_init(void)
         memset(&zStore, 0, sizeof(zStore));
         return;
     }
-    if (zStore.magic != ZONES_MAGIC || zStore.version != ZONES_VERSION
+    if (zStore.magic != ZONES_MAGIC
+        || (zStore.version != 1U && zStore.version != ZONES_VERSION)
         || zStore.count > ZONES_MAX) {
         memset(&zStore, 0, sizeof(zStore));
         return;
     }
-    uint32_t crc = chlist_crc32(zStore.zones, sizeof(zStore.zones));
+    if (zStore.version == 1U) {
+        uint32_t crc1 = chlist_crc32(zStore.zones, sizeof(zStore.zones));
+        if (crc1 != zStore.crc) {
+            memset(&zStore, 0, sizeof(zStore));
+            return;
+        }
+        memset(zStore.permSkip, 0, sizeof(zStore.permSkip));
+        zStore.version = ZONES_VERSION;
+        return;
+    }
+    uint32_t crc = chlist_crc32(zStore.zones,
+                                sizeof(zStore.zones) + sizeof(zStore.permSkip));
     if (crc != zStore.crc) {
         memset(&zStore, 0, sizeof(zStore));
     }
@@ -70,7 +83,8 @@ bool zones_save(void)
     zStore.magic = ZONES_MAGIC;
     zStore.version = ZONES_VERSION;
     zStore.reserved = 0;
-    zStore.crc = chlist_crc32(zStore.zones, sizeof(zStore.zones));
+    zStore.crc = chlist_crc32(zStore.zones,
+                              sizeof(zStore.zones) + sizeof(zStore.permSkip));
     return zones_nvmWrite(&zStore, sizeof(zStore)) == 0;
 }
 
@@ -159,5 +173,45 @@ uint16_t zones_channelCount(uint8_t idx)
     uint16_t n = 0;
     for (size_t w = 0; w < ZONES_MASK_WORDS; w++)
         n += (uint16_t)__builtin_popcount(zStore.zones[idx].mask[w]);
+    return n;
+}
+
+bool zones_isPermSkipped(uint16_t chIdx)
+{
+    if (!zLoaded)
+        zones_init();
+    if (chIdx >= ZONES_MAX_CHANNELS)
+        return false;
+    return (zStore.permSkip[chIdx >> 5] & (1UL << (chIdx & 31U))) != 0U;
+}
+
+void zones_setPermSkip(uint16_t chIdx, bool skip)
+{
+    if (!zLoaded)
+        zones_init();
+    if (chIdx >= ZONES_MAX_CHANNELS)
+        return;
+    if (skip)
+        zStore.permSkip[chIdx >> 5] |= (1UL << (chIdx & 31U));
+    else
+        zStore.permSkip[chIdx >> 5] &= ~(1UL << (chIdx & 31U));
+    zones_save();
+}
+
+void zones_clearPermSkip(void)
+{
+    if (!zLoaded)
+        zones_init();
+    memset(zStore.permSkip, 0, sizeof(zStore.permSkip));
+    zones_save();
+}
+
+uint16_t zones_permSkipCount(void)
+{
+    if (!zLoaded)
+        zones_init();
+    uint16_t n = 0;
+    for (size_t w = 0; w < ZONES_MASK_WORDS; w++)
+        n += (uint16_t)__builtin_popcount(zStore.permSkip[w]);
     return n;
 }

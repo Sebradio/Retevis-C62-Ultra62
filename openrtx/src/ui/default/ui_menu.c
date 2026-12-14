@@ -696,6 +696,16 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
                       names[(r < SCAN_RESUME_NUM) ? r : 0]);
             return 0;
         }
+        case R_SCAN_HOLD: {
+            static const char *const hNames[4] = { "2 s", "1 s", "3 s", "5 s" };
+            uint8_t h = last_state.settings.scanHold;
+            sniprintf(buf, max_len, "%s", hNames[(h < 4) ? h : 0]);
+            return 0;
+        }
+        case R_CLEAR_SKIP:
+            sniprintf(buf, max_len, "Effacer (%u)",
+                      (unsigned)zones_permSkipCount());
+            return 0;
 #endif
         case R_ZONE: {
             uint8_t z = last_state.settings.activeZone;

@@ -243,7 +243,34 @@ static void msg_flush(void)
         snprintf(msg.text, sizeof(msg.text), "<TONE>");
     }
 
-    if (ps.filterRic == 0 || ps.filterRic == msg.ric) {
+    /* Filter out empty <TONE>, noisy/garbled or non-clear POCSAG frames */
+    bool isClear = false;
+    if (hasAlpha || hasNum) {
+        size_t tlen = strlen(msg.text);
+        if (tlen >= 3U) {
+            size_t good = 0, alnum = 0;
+            for (size_t k = 0; k < tlen; k++) {
+                unsigned char c = (unsigned char)msg.text[k];
+                bool isAlnum = (c >= '0' && c <= '9')
+                            || (c >= 'A' && c <= 'Z')
+                            || (c >= 'a' && c <= 'z');
+                if (isAlnum)
+                    alnum++;
+                if (isAlnum || c == ' ' || c == '.' || c == ',' || c == ':'
+                    || c == ';' || c == '!' || c == '?' || c == '/' || c == '-'
+                    || c == '(' || c == ')' || c == '\'' || c == '"' || c == '+'
+                    || c == '*' || c == '=' || c == '@' || c == '#' || c == '&'
+                    || c == '_')
+                    good++;
+            }
+            if (msg.isAlpha)
+                isClear = (alnum >= 2U) && (good * 100U >= tlen * 85U);
+            else
+                isClear = (alnum >= 3U) && (good * 100U >= tlen * 85U);
+        }
+    }
+
+    if (isClear && (ps.filterRic == 0 || ps.filterRic == msg.ric)) {
         ps.history[ps.histHead] = msg;
         ps.histHead = (ps.histHead + 1U) % POCSAG_HISTORY_LEN;
         if (ps.histCount < POCSAG_HISTORY_LEN)

@@ -320,6 +320,8 @@ const char *settings_radio_items[] =
 #ifdef CONFIG_SCAN
     "Scan resume",
     "Scan",
+    "Delai scan",
+    "Exclus def",
 #endif
     "Zone",
     "Dig RX boost",
@@ -2934,6 +2936,14 @@ static void _ui_changeRadioSetting(uint8_t item, int step)
         case R_SCAN_MODES:
             state.settings.scanAllModes = !state.settings.scanAllModes;
             break;
+        case R_SCAN_HOLD:
+            state.settings.scanHold =
+                (uint8_t)((state.settings.scanHold + 4 + step) % 4);
+            break;
+        case R_CLEAR_SKIP:
+            zones_clearPermSkip();
+            ui_toast("Exclusions eff.", 1000, UI_TOAST_OK);
+            break;
 #endif
         case R_ZONE: {
             uint8_t total = (uint8_t)(1U + zones_count() + chlist_zoneCount());
@@ -3154,20 +3164,20 @@ static void _ui_fastCopyApply(bool *sync_rtx)
 
 /* After a hop, before the signal there counts: the rtx thread retunes and
  * the RSSI filter settles */
-#define SCAN_SETTLE_MS 90
+#define SCAN_SETTLE_MS 35
 /* After a hop to another mode: the mode starts (audio, receiver) */
-#define SCAN_SWITCH_SETTLE_MS 300
+#define SCAN_SWITCH_SETTLE_MS 120
 /* A carrier on a digital channel: how long to wait for a call there. DMR
  * names a call from its header, else from a voice superframe (360 ms) */
-#define SCAN_DMR_MS 900
-#define SCAN_DIGITAL_MS 600
+#define SCAN_DMR_MS 450
+#define SCAN_DIGITAL_MS 350
 /* A carrier for the digital modes with the squelch off */
 #define SCAN_CARRIER_DBM (-120)
 /* A carrier on a channel with a receive tone: how long to wait for the
  * tone before going on */
-#define SCAN_TONE_MS 600
+#define SCAN_TONE_MS 350
 /* Status updates in a row with the squelch open before stopping */
-#define SCAN_OPENS 2
+#define SCAN_OPENS 1
 /* Carrier resume: going on once nothing is heard for this long */
 #define SCAN_CARRIER_MS 2000
 /* Time resume: going on this long after stopping */
@@ -3682,7 +3692,11 @@ static bool _ui_scanHeard(void)
         #endif
         #ifdef CONFIG_TETRA
         case OPMODE_TETRA:
-            return tetraStatus_sync();
+        {
+            struct tetraStatus ts;
+            tetra_getStatus(&ts);
+            return ts.voice || (ts.call && !ts.callEncrypted);
+        }
         #endif
         default:
             return rtx_rxSquelchOpen();
@@ -3710,7 +3724,9 @@ static bool _ui_zoneContains(uint8_t zone, uint16_t chIdx, uint8_t chMode)
 
 static bool _ui_scanSkipped(uint16_t idx)
 {
-    return (idx < 512U) && ((scanSkipMask[idx >> 5] & (1UL << (idx & 31U))) != 0U);
+    if ((idx < 512U) && ((scanSkipMask[idx >> 5] & (1UL << (idx & 31U))) != 0U))
+        return true;
+    return zones_isPermSkipped(idx);
 }
 
 /** The next memory channel of the modes scanned */
@@ -3839,8 +3855,25 @@ static bool _ui_scanKey(kbd_msg_t msg, bool *sync_rtx)
         return false;
 
     // Releases, and the long press of the key that started it
-    if((msg.keys == 0) || msg.long_press)
+    if(msg.keys == 0)
         return true;
+    if(msg.long_press)
+    {
+        if((msg.keys & KEY_HASH) && (state.ui_screen == MAIN_MEM))
+        {
+            uint16_t ci = (uint16_t)state.channel_index;
+            zones_setPermSkip(ci, true);
+            ui_toast("Exclu (def)", 900, UI_TOAST_INFO);
+            _ui_scanHop(getTick(), sync_rtx);
+        }
+        else if((msg.keys & KEY_STAR) && (state.ui_screen == MAIN_MEM))
+        {
+            zones_clearPermSkip();
+            memset(scanSkipMask, 0, sizeof(scanSkipMask));
+            ui_toast("Tout efface", 900, UI_TOAST_INFO);
+        }
+        return true;
+    }
 
     if(msg.keys & (KEY_UP | KNOB_RIGHT))
     {
@@ -3903,11 +3936,13 @@ static void _ui_scanTick(long long now, bool *sync_rtx)
         if(open)
             ui_state.scan_heard = now;
 
+        static const uint32_t holdMs[4] = { 2000U, 1000U, 3000U, 5000U };
+        uint32_t hm = holdMs[state.settings.scanHold & 3U];
         bool resume = false;
         if(state.settings.scanResume == SCAN_RESUME_TIME)
             resume = (now - ui_state.scan_tick) >= SCAN_TIME_MS;
         else
-            resume = (now - ui_state.scan_heard) >= SCAN_CARRIER_MS;
+            resume = (now - ui_state.scan_heard) >= (long long)hm;
         if(resume)
             _ui_scanHop(now, sync_rtx);
         return;
@@ -10910,6 +10945,8 @@ void ui_updateFSM(bool *sync_rtx)
                     if((item == R_STARTUP_SND) || (item == R_KEY_BEEP)
 #ifdef CONFIG_SCAN
                        || (item == R_SCAN_MODES)
+                       || (item == R_SCAN_HOLD)
+                       || (item == R_CLEAR_SKIP)
 #endif
                       )
                     {
