@@ -360,11 +360,25 @@ void ui_drawVintageSmeter(point_t pos, uint16_t width, uint16_t height,
                           unsigned slevel, unsigned maxS, unsigned mark,
                           bool tx)
 {
-    static const color_t dialBg     = {  20,  24,  32, 255 };
-    static const color_t dialBorder = { 175, 155, 105, 255 };
-    static const color_t arcNorm    = {  74, 222, 128, 255 };
-    static const color_t arcOver    = { 248,  90,  90, 255 };
-    static const color_t needleCol  = { 255, 120,  50, 255 };
+    bool kw = (last_state.settings.uiTheme != 0);
+    color_t dialBg     = kw ? (color_t){ 248, 208,  60, 255 }
+                            : (color_t){  18,  22,  30, 255 };
+    color_t dialBorder = kw ? (color_t){   0,   0,   0, 255 }
+                            : (color_t){ 195, 170, 110, 255 };
+    color_t arcNorm    = kw ? (color_t){  15,  18,  20, 255 }
+                            : (color_t){  74, 222, 128, 255 };
+    color_t arcOver    = kw ? (color_t){ 200,  15,  15, 255 }
+                            : (color_t){ 255,  55,  55, 255 };
+    color_t needleCol  = (slevel >= 9u)
+                             ? arcOver
+                             : (kw ? (color_t){   0,   0,   0, 255 }
+                                   : (color_t){ 255, 130,  45, 255 });
+
+    /* Slightly taller dial (+5 px upwards) for sharper scale & labels */
+    if (pos.y > 5u) {
+        pos.y -= 5u;
+        height += 5u;
+    }
 
     if (maxS == 0u)
         maxS = 11u;
@@ -374,61 +388,110 @@ void ui_drawVintageSmeter(point_t pos, uint16_t width, uint16_t height,
     gfx_drawRect(pos, width, height, dialBg, true);
     gfx_drawRect(pos, width, height, dialBorder, false);
 
-    float cx = (float)pos.x + (float)width * 0.5f;
-    float cy = (float)pos.y + (float)height + 12.0f;
-    float r  = (float)height + 8.0f;
-    float rIn = r - ((float)height - 6.0f);
+    float cx  = (float)pos.x + (float)width * 0.5f;
+    float cy  = (float)pos.y + (float)height + 14.0f;
+    float r   = (float)height + 10.0f;
+    float rIn = r - ((float)height - 5.0f);
     if (rIn < 6.0f)
         rIn = 6.0f;
 
-    const float aMin = -0.85f;
-    const float aMax =  0.85f;
+    const float aMin = -0.92f;
+    const float aMax =  0.92f;
 
-    /* Scale arc & graduation ticks */
-    for (unsigned i = 0; i <= 22u; i++) {
-        float a = aMin + (aMax - aMin) * ((float)i / 22.0f);
+    /* Continuous fine arc + 33 graduated ticks */
+    for (unsigned i = 0; i <= 33u; i++) {
+        float a  = aMin + (aMax - aMin) * ((float)i / 33.0f);
         float sa = sinf(a);
         float ca = cosf(a);
-        color_t ac = (i >= 18u) ? arcOver : arcNorm;
-        float tickLen = (i % 4u == 0u || i == 18u || i == 22u) ? 4.0f : 2.0f;
+        color_t ac = (i >= 27u) ? arcOver : arcNorm;
+        bool major = (i % 6u == 0u) || (i == 27u) || (i == 33u);
+        float tickLen = major ? 5.0f : 2.5f;
         point_t p0 = { (uint16_t)(cx + r * sa), (uint16_t)(cy - r * ca) };
         point_t p1 = { (uint16_t)(cx + (r - tickLen) * sa),
                        (uint16_t)(cy - (r - tickLen) * ca) };
         gfx_drawLine(p0, p1, ac);
     }
 
+    /* Numeric scale graduations (1 3 5 7 9 +) */
+    static const struct { unsigned idx; const char *lbl; bool red; } sc[] = {
+        {  3u, "1", false }, {  9u, "3", false }, { 15u, "5", false },
+        { 21u, "7", false }, { 27u, "9", true  }, { 33u, "+", true  },
+    };
+    for (size_t k = 0; k < sizeof(sc) / sizeof(sc[0]); k++) {
+        float a = aMin + (aMax - aMin) * ((float)sc[k].idx / 33.0f);
+        float rLbl = r - 10.5f;
+        point_t lp = { (uint16_t)(cx + rLbl * sinf(a)),
+                       (uint16_t)(cy - rLbl * cosf(a) + 3.0f) };
+        gfx_print(lp, FONT_SIZE_5PT, TEXT_ALIGN_CENTER,
+                  sc[k].red ? arcOver : arcNorm, "%s", sc[k].lbl);
+    }
+
     /* Squelch marker on arc */
     if (mark > 0u && mark <= maxS) {
         float ma = aMin + (aMax - aMin) * ((float)mark / (float)maxS);
+        color_t sqlCol = kw ? arcOver : yellow_fab413;
         point_t m0 = { (uint16_t)(cx + (r + 1.0f) * sinf(ma)),
                        (uint16_t)(cy - (r + 1.0f) * cosf(ma)) };
-        point_t m1 = { (uint16_t)(cx + (r - 5.0f) * sinf(ma)),
-                       (uint16_t)(cy - (r - 5.0f) * cosf(ma)) };
-        gfx_drawLine(m0, m1, yellow_fab413);
+        point_t m1 = { (uint16_t)(cx + (r - 6.0f) * sinf(ma)),
+                       (uint16_t)(cy - (r - 6.0f) * cosf(ma)) };
+        gfx_drawLine(m0, m1, sqlCol);
     }
 
-    /* Pivoting needle */
-    float na = aMin + (aMax - aMin) * ((float)slevel / (float)maxS);
+    /* Sharp pivoting needle */
+    float na  = aMin + (aMax - aMin) * ((float)slevel / (float)maxS);
     float nsa = sinf(na);
     float nca = cosf(na);
     point_t nb = { (uint16_t)(cx + rIn * nsa), (uint16_t)(cy - rIn * nca) };
-    point_t nt = { (uint16_t)(cx + (r - 2.0f) * nsa),
-                   (uint16_t)(cy - (r - 2.0f) * nca) };
+    point_t nt = { (uint16_t)(cx + (r - 1.5f) * nsa),
+                   (uint16_t)(cy - (r - 1.5f) * nca) };
     gfx_drawLine(nb, nt, needleCol);
     nb.x++;
     nt.x++;
     gfx_drawLine(nb, nt, needleCol);
 
-    /* Labels inside corners */
-    point_t lPos = { (uint16_t)(pos.x + 3u), (uint16_t)(pos.y + 8u) };
-    gfx_print(lPos, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, dialBorder,
+    /* Larger corner readouts (red at strong signal >= S9) */
+    point_t lPos = { (uint16_t)(pos.x + 3u), (uint16_t)(pos.y + 9u) };
+    gfx_print(lPos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, dialBorder,
               tx ? "TX" : "SIG");
     point_t sPos = { (uint16_t)(pos.x + 3u), (uint16_t)(pos.y + height - 3u) };
-    gfx_print(sPos, FONT_SIZE_5PT, TEXT_ALIGN_LEFT,
-              (slevel >= 9u) ? arcOver : arcNorm, "S%u", slevel);
+    if (slevel <= 9u)
+        gfx_print(sPos, FONT_SIZE_8PT, TEXT_ALIGN_LEFT,
+                  (slevel >= 9u) ? arcOver : arcNorm, "S%u", slevel);
+    else
+        gfx_print(sPos, FONT_SIZE_8PT, TEXT_ALIGN_LEFT, arcOver,
+                  "+%u", (slevel - 9u) * 10u);
     point_t rPos = { (uint16_t)(pos.x + width - 3u),
                      (uint16_t)(pos.y + height - 3u) };
-    gfx_print(rPos, FONT_SIZE_5PT, TEXT_ALIGN_RIGHT, arcOver, "+20");
+    gfx_print(rPos, FONT_SIZE_6PT, TEXT_ALIGN_RIGHT, arcOver, "+20");
+}
+
+void ui_drawPocsagSmeter(point_t pos, uint16_t width, uint16_t height,
+                         rssi_t rssi)
+{
+    unsigned slevel = rssiToSlevel(rssi);
+    if (last_state.settings.smeterStyle) {
+        ui_drawVintageSmeter(pos, width, height, slevel, 11, 0, false);
+        return;
+    }
+    uint16_t label = gfx_getTextWidth(FONT_SIZE_6PT, "S9+") + 3u;
+    uint16_t barH  = (height > 6u) ? (uint16_t)(height - 4u) : height;
+    point_t bp = { pos.x, (uint16_t)(pos.y + 2u) };
+    _ui_mdDrawGradSigBar(bp, width, barH, label, slevel, 11u);
+    /* Red readout on the left when strong signal >= S9 */
+    bool kw = (last_state.settings.uiTheme != 0);
+    color_t sc = (slevel >= 9u)
+                     ? (color_t){ 248, 50, 50, 255 }
+                     : (kw ? (color_t){ 0, 0, 0, 255 } : color_white);
+    point_t sp = { pos.x, (uint16_t)(bp.y + barH - 1u) };
+    point_t clr = { pos.x, bp.y };
+    gfx_drawRect(clr, (uint16_t)(label - 1u), (uint16_t)(barH + 1u),
+                 kw ? (color_t){ 240, 195, 45, 255 }
+                    : (color_t){ 11, 36, 68, 255 }, true);
+    if (slevel <= 9u)
+        gfx_print(sp, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, sc, "S%u", slevel);
+    else
+        gfx_print(sp, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, sc, "+%u",
+                  (slevel - 9u) * 10u);
 }
 
 static void _ui_mdBar(point_t pos, uint16_t width, uint16_t height,
@@ -4479,14 +4542,17 @@ void _ui_drawWeatherMain(ui_state_t *ui_state, bool memory)
     _ui_mdPieces(l1, FONT_SIZE_6PT, p, 2);
 
     uint8_t cnt = weather_count();
+    uint8_t fcnt = weather_frameCount();
     if (cnt == 0u) {
         point_t big, small;
         _ui_mdLines(&big, &small);
         _ui_mdBigLine(big, FONT_SIZE_12PT, 0, NULL, mdMuted,
-                      "Ecoute 433 MHz", mdMuted);
-        char st[32];
-        snprintf(st, sizeof(st), "FSK/OOK  RX:%lu",
-                 (unsigned long)weather_pulses());
+                      (last_state.channel.rx_frequency > 600000000u)
+                          ? "Ecoute 868 MHz" : "Ecoute 433 MHz",
+                      mdMuted);
+        char st[36];
+        snprintf(st, sizeof(st), "0:Hist(%u) #:Bande RX:%lu",
+                 (unsigned)fcnt, (unsigned long)weather_pulses());
         _ui_mdSmallLine(small, mdMuted, st);
     } else {
         long long now = getTick();
@@ -4509,7 +4575,7 @@ void _ui_drawWeatherMain(ui_state_t *ui_state, bool memory)
                 snprintf(humStr, sizeof(humStr), "--");
 
             long long ageS = (now - r.lastTick) / 1000;
-            char row[40];
+            char row[48];
             snprintf(row, sizeof(row), "%s#%02X C%u %d.%dC %s %s %llds",
                      pname, (unsigned)r.id, (unsigned)r.channel,
                      (int)tWhole, (int)tDec, humStr,
@@ -4521,8 +4587,67 @@ void _ui_drawWeatherMain(ui_state_t *ui_state, bool memory)
     }
 
     unsigned slevel = rssiToSlevel(last_state.rssi);
-    _ui_mdMeter("SIG", slevel, 11, _ui_mdTraffic(slevel, 7, 4), 0, "SEN",
-                (unsigned)cnt * 32u, 255, mdGroup);
+    _ui_mdMeter("SIG", slevel, 11, _ui_mdTraffic(slevel, 7, 4), 0, "FRM",
+                (unsigned)fcnt * 10u, 255, mdGroup);
+}
+
+void _ui_drawWeatherList(ui_state_t *ui_state)
+{
+    gfx_clearScreen();
+    uint8_t count = weather_frameCount();
+    char title[28];
+    snprintf(title, sizeof(title), "Trames Meteo (%u)", (unsigned)count);
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "%s", title);
+
+    if (count == 0u) {
+        gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+                  mdMuted, "Aucune trame");
+        point_t hint = { 0, (uint16_t)(CONFIG_SCREEN_HEIGHT - 2) };
+        gfx_print(hint, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, mdMuted,
+                  "ESC:Retour");
+        return;
+    }
+
+    if (ui_state->menu_selected >= count)
+        ui_state->menu_selected = (uint8_t)(count - 1u);
+
+    long long now = getTick();
+    uint16_t h   = gfx_getFontHeight(FONT_SIZE_8PT);
+    uint16_t hs  = gfx_getFontHeight(FONT_SIZE_6PT);
+    uint16_t row = h + hs + 6;
+    uint16_t rows = (CONFIG_SCREEN_HEIGHT - layout.top_h - 14) / row;
+    if (rows == 0)
+        rows = 1;
+    uint16_t first = _ui_listFirst(ui_state->menu_selected, rows, count);
+    point_t pos = { layout.horizontal_pad, (uint16_t)(layout.top_h + h + 4) };
+
+    for (uint8_t i = (uint8_t)first; i < count; i++) {
+        if (pos.y + hs + 10 > CONFIG_SCREEN_HEIGHT)
+            break;
+        struct weatherFrame f;
+        if (!weather_getFrame(i, &f))
+            break;
+        bool sel = (i == ui_state->menu_selected);
+        char age[16], head[36];
+        _ui_mdAge(age, sizeof(age), now - f.timestamp);
+        snprintf(head, sizeof(head), "%s  %s", f.head, age);
+        if (sel) {
+            point_t bar = { 0, (uint16_t)(pos.y - h + 2) };
+            gfx_drawRect(bar, CONFIG_SCREEN_WIDTH, row - 1, color_white, true);
+        }
+        color_t hc = (f.proto >= WEATHER_PROTO_RAW_OOK) ? mdGroup : mdVoice;
+        gfx_print(pos, FONT_SIZE_8PT, TEXT_ALIGN_LEFT,
+                  sel ? color_black : hc, "%s", head);
+        point_t sub = { layout.horizontal_pad, (uint16_t)(pos.y + hs + 2) };
+        gfx_print(sub, FONT_SIZE_6PT, TEXT_ALIGN_LEFT,
+                  sel ? color_black : color_white, "%s", f.body);
+        pos.y += row;
+    }
+
+    point_t hint = { 0, (uint16_t)(CONFIG_SCREEN_HEIGHT - 2) };
+    gfx_print(hint, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, mdMuted,
+              "#:Effacer  ESC:Ret");
 }
 
 #endif /* CONFIG_UI_FM_SCREEN || CONFIG_DMR_RX || CONFIG_P25 || CONFIG_YSF || CONFIG_DSTAR || CONFIG_SCAN */

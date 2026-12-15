@@ -109,6 +109,7 @@ typedef enum {
     BK4819_REG_47 = 0x47,
     BK4819_REG_48 = 0x48,
     BK4819_REG_49 = 0x49,
+    BK4819_REG_4A = 0x4A,
 
     BK4819_REG_4B = 0x4B,
     BK4819_REG_4D = 0x4D,

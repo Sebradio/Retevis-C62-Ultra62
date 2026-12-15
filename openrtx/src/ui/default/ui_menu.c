@@ -3523,6 +3523,7 @@ static bool _ui_drawMacroGrid(ui_state_t *ui_state)
     // whether the side key is held or latched
     const channel_t *ch = &last_state.channel;
     bool fm = (ch->mode == OPMODE_FM);
+    bool amOrFm = fm || (ch->mode == OPMODE_AM);
     // Power for the modes that transmit: T and NXDN only receive, DMR
     // transmits in its own build
     bool tx = fm;
@@ -3638,13 +3639,13 @@ static bool _ui_drawMacroGrid(ui_state_t *ui_state)
          _ui_getToneEnabledString(ch->fm.txToneEn, ch->fm.rxToneEn, false),
          fm, 0},
         {1, 0, 2, "2-", "+3", "tone", tone, fm, 1},
-        {0, 1, 1, "4", NULL, key4, width, fm || dmr, 3},
+        {0, 1, 1, "4", NULL, key4, width, amOrFm || dmr, 3},
         {1, 1, 1, "5", NULL, "mode", mode, true, 4},
         {2, 1, 1, "6", NULL, "power", power, tx, 5},
         {0, 2, 2, "7-", "+8", "light", light, hasLight, 6},
         {2, 2, 1, "9", NULL, "keypad",
          ui_state->input_locked ? "unlock" : "lock", true, 8},
-        {0, 3, 1, "^v", NULL, "sql", sql, fm, -1},
+        {0, 3, 1, "^v", NULL, "sql", sql, amOrFm, -1},
 #if defined(CONFIG_SPECTRUM)
         {1, 3, 1, "0", NULL, "scope", "band", true, -1},
 #elif defined(CONFIG_TETRA_LOG)

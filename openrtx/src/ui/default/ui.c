@@ -67,6 +67,7 @@
 #ifdef CONFIG_POCSAG
 #include "protocols/POCSAG/Pocsag.h"
 #endif
+#include "protocols/WEATHER/Weather.h"
 #include "core/voicePromptUtils.h"
 #include "core/beeps.h"
 #include "core/roger_beep.h"
@@ -1104,6 +1105,9 @@ static bool _ui_freq_check_limits(freq_t freq)
            freq <= (hwinfo->uhf_maxFreq * 1000000))
         valid = true;
     }
+    if((state.channel.mode == OPMODE_WEATHER)
+       && (freq >= 868000000u) && (freq <= 870000000u))
+        valid = true;
     return valid;
 }
 
@@ -2490,6 +2494,50 @@ static bool _ui_pocsagKeys(kbd_msg_t msg)
 }
 #endif
 
+static keyboard_t weatherPendingKey;
+
+static bool _ui_weatherKeys(kbd_msg_t msg, bool *sync_rtx)
+{
+    if (state.channel.mode != OPMODE_WEATHER) {
+        weatherPendingKey = 0;
+        return false;
+    }
+
+    if ((weatherPendingKey != 0) && ((msg.keys & weatherPendingKey) == 0)) {
+        keyboard_t pk = weatherPendingKey;
+        weatherPendingKey = 0;
+        if (pk == KEY_0) {
+            ui_state.last_main_state = state.ui_screen;
+            ui_state.menu_selected = 0;
+            state.ui_screen = WEATHER_LIST;
+            return true;
+        }
+        if (pk == KEY_STAR || pk == KEY_HASH) {
+            if (state.channel.rx_frequency < 600000000u) {
+                state.channel.rx_frequency = 868300000u;
+                state.channel.tx_frequency = 868300000u;
+                ui_toast("868.300 MHz", 1000, UI_TOAST_INFO);
+            } else {
+                state.channel.rx_frequency = 433920000u;
+                state.channel.tx_frequency = 433920000u;
+                ui_toast("433.920 MHz", 1000, UI_TOAST_INFO);
+            }
+            state.vfo_channel = state.channel;
+            *sync_rtx = true;
+            return true;
+        }
+    }
+
+    if (msg.long_press)
+        return false;
+
+    if (msg.keys & (KEY_STAR | KEY_HASH | KEY_0)) {
+        weatherPendingKey = msg.keys & (KEY_STAR | KEY_HASH | KEY_0);
+        return true;
+    }
+    return false;
+}
+
 /**
  * D-STAR keys on the main screens:
  * - RED (ESC): skip active call; when idle, normal VFO/MEM switch.
@@ -3523,7 +3571,7 @@ static bool _ui_fsm_toModePlace(uint8_t from, uint8_t to, bool *sync_rtx)
                 else
                 {
                     state.channel.mode = OPMODE_AM;
-                    state.channel.bandwidth = BW_25;
+                    state.channel.bandwidth = BW_12_5;
                     state.channel.rx_only = 1;
                     state.channel.name[0] = '\0';
                     if((state.channel.rx_frequency < 108000000u)
@@ -6508,7 +6556,8 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             }
             break;
         case 4:
-            if(state.channel.mode == OPMODE_FM)
+            if((state.channel.mode == OPMODE_FM)
+               || (state.channel.mode == OPMODE_AM))
             {
                 state.channel.bandwidth++;
                 state.channel.bandwidth %= 2;
@@ -7800,6 +7849,7 @@ static bool _ui_repeatScreen()
 #ifdef CONFIG_POCSAG
         case POCSAG_LIST:
 #endif
+        case WEATHER_LIST:
         case MENU_ZONES:
         case ZONE_ACTION:
         case ZONE_CHANNELS:
@@ -8608,6 +8658,11 @@ void ui_updateFSM(bool *sync_rtx)
                     }
                     else
                     #endif
+                    if(_ui_weatherKeys(msg, sync_rtx))
+                    {
+                        // Weather 433/868 toggle or frame history browse
+                    }
+                    else
                     #ifdef CONFIG_UI_FM_SCREEN
                     if(_ui_vfoNumberKeys(msg, sync_rtx))
                     {
@@ -8975,6 +9030,11 @@ void ui_updateFSM(bool *sync_rtx)
                     }
                     else
                     #endif
+                    if(_ui_weatherKeys(msg, sync_rtx))
+                    {
+                        // Weather 433/868 toggle or frame history browse
+                    }
+                    else
                     #ifdef CONFIG_FAST_COPY
                     if(_ui_fastCopyKey(msg))
                     {
@@ -9257,6 +9317,32 @@ void ui_updateFSM(bool *sync_rtx)
                 break;
             }
 #endif
+            case WEATHER_LIST:
+            {
+                if(msg.long_press)
+                    break;
+                if(msg.keys & (KEY_UP | KNOB_LEFT))
+                {
+                    if(ui_state.menu_selected > 0)
+                        ui_state.menu_selected--;
+                }
+                else if(msg.keys & (KEY_DOWN | KNOB_RIGHT))
+                {
+                    if(ui_state.menu_selected + 1 < weather_frameCount())
+                        ui_state.menu_selected++;
+                }
+                else if(msg.keys & KEY_HASH)
+                {
+                    weather_clearFrames();
+                    ui_state.menu_selected = 0;
+                    ui_toast("Trames effacees", 1000, UI_TOAST_INFO);
+                }
+                else if(msg.keys & (KEY_ESC | KEY_0))
+                {
+                    state.ui_screen = ui_state.last_main_state;
+                }
+                break;
+            }
             case MENU_ZONES:
             {
                 uint8_t cz = zones_count();
@@ -12300,6 +12386,12 @@ bool ui_updateGUI()
             break;
         }
 #endif
+        case WEATHER_LIST:
+        {
+            extern void _ui_drawWeatherList(ui_state_t *ui_state);
+            _ui_drawWeatherList(&ui_state);
+            break;
+        }
         case DW_MENU:
             _ui_drawDwMenu(&ui_state);
             break;

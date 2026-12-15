@@ -3064,10 +3064,14 @@ void _ui_drawMainBottom()
             break;
         #endif
         #ifdef CONFIG_POCSAG
-        case OPMODE_POCSAG:
-            gfx_drawSmeterLevel(meter_pos, meter_width, meter_height,
-                                rssi, mic_level, volume, true);
+        case OPMODE_POCSAG: {
+            extern void ui_drawPocsagSmeter(point_t pos, uint16_t width,
+                                            uint16_t height, rssi_t rssi);
+            ui_drawPocsagSmeter(meter_pos, meter_width, meter_height, rssi);
+            (void) mic_level;
+            (void) volume;
             break;
+        }
         #endif
     }
 }

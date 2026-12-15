@@ -350,9 +350,6 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         // RF squelch mechanism (FM-01 / FM-05 / TOOL-01)
         rssi_t squelch  = sql_levelToDbm(status->sqlLevel);
         rssi_t effSql   = squelch;
-        if((status->opMode == OPMODE_AM)
-           && (state.channel.rx_frequency < 137000000u))
-            effSql -= 8;
         rssi_t rssi     = rtx_getRssi();
         bool scanRaised = false;
 

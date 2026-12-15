@@ -90,6 +90,7 @@ enum uiScreen
     DSTAR_RECENT,
     DSTAR_REF_PICK,
     POCSAG_LIST,
+    WEATHER_LIST,
     MENU_ZONES,
     ZONE_ACTION,
     ZONE_CHANNELS,

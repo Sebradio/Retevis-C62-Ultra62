@@ -409,12 +409,39 @@ bool radio_checkRxDigitalSquelch()
     return bk4819_get_ctcss(&c62_bk4819);
 }
 
+/*
+ * AM aviation front-end AGC (RadioFoundry fd6818/bk4819 strategy):
+ * REG_13 gain words from lowest (-93 dB) to full gain (0x3FF, 0 dB),
+ * paired with REG_4A = 0x5450 to prevent AM demodulator saturation.
+ */
+static const struct {
+    uint16_t word;
+    int8_t   db;
+} amAgcTable[] = {
+    { 0x000, -93 }, { 0x008, -91 }, { 0x010, -88 }, { 0x001, -87 },
+    { 0x009, -85 }, { 0x011, -82 }, { 0x002, -81 }, { 0x00A, -79 },
+    { 0x012, -76 }, { 0x003, -75 }, { 0x00B, -73 }, { 0x013, -70 },
+    { 0x004, -69 }, { 0x00C, -67 }, { 0x00D, -64 }, { 0x01C, -61 },
+    { 0x01D, -58 }, { 0x01E, -55 }, { 0x01F, -52 }, { 0x03E, -50 },
+    { 0x03F, -47 }, { 0x05E, -45 }, { 0x05F, -42 }, { 0x07E, -40 },
+    { 0x07F, -37 }, { 0x09F, -34 }, { 0x0BF, -32 }, { 0x0DF, -30 },
+    { 0x0FF, -28 }, { 0x1DF, -26 }, { 0x1FF, -24 }, { 0x2BF, -23 },
+    { 0x2DF, -21 }, { 0x2FF, -19 }, { 0x35E, -17 }, { 0x35F, -14 },
+    { 0x37E, -12 }, { 0x37F,  -9 }, { 0x38F,  -6 }, { 0x3BF,  -4 },
+    { 0x3DF,  -2 }, { 0x3FF,   0 },
+};
+static bool     amActive;
+static bool     amSaved;
+static uint16_t amSavedR13;
+static uint16_t amSavedR4A;
+static uint8_t  amAgcIdx = ARRAY_SIZE(amAgcTable) - 1;
+
 void radio_enableAfOutput()
 {
     if (flatMode(radioMode))
         BK4819_SetAF(&c62_bk4819, BK4819_AF_TYPE_BYPASS);
     else if (radioMode == OPMODE_AM)
-        bk4819_set_modulation(&c62_bk4819, false);
+        BK4819_writeReg(&c62_bk4819, BK4819_REG_47, 0x6740u);
     else
         bk4819_set_modulation(&c62_bk4819, true);
 }
@@ -445,21 +472,37 @@ void radio_enableRx()
     bk4819_set_freq(&c62_bk4819, config->rxFrequency + rxOffset);
 
     if (flatMode(radioMode)) {
+        if (amActive) {
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_4A, amSavedR4A);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_13, amSavedR13);
+            amActive = false;
+        }
         applyM17Fields(false);
     } else {
         if (flatFieldsApplied)
             restoreFmFields();
+        uint16_t r2b = BK4819_readReg(&c62_bk4819, BK4819_REG_2B);
+        BK4819_writeReg(&c62_bk4819, BK4819_REG_2B, r2b & ~0x0707u);
+        BK4819_writeReg(&c62_bk4819, BK4819_REG_48, 0xB3C1u);
         if (radioMode == OPMODE_AM) {
-            /* AM aviation: bypass FM de-emphasis, widest RF filter, boost AF */
-            uint16_t r2b = BK4819_readReg(&c62_bk4819, BK4819_REG_2B);
-            BK4819_writeReg(&c62_bk4819, BK4819_REG_2B, r2b | 0x0100u);
-            BK4819_writeReg(&c62_bk4819, BK4819_REG_43, 0x7E28u);
-            BK4819_writeReg(&c62_bk4819, BK4819_REG_48, 0xB3E8u);
+            if (!amSaved) {
+                amSavedR13 = BK4819_readReg(&c62_bk4819, BK4819_REG_13);
+                amSavedR4A = BK4819_readReg(&c62_bk4819, BK4819_REG_4A);
+                amSaved = true;
+            }
+            amActive = true;
+            amAgcIdx = ARRAY_SIZE(amAgcTable) - 1;
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_4A, 0x5450u);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_13,
+                            amAgcTable[amAgcIdx].word);
+            bk4819_SetFilterBandwidth(&c62_bk4819, config->bandwidth);
             BK4819_writeReg(&c62_bk4819, BK4819_REG_51, 0);
         } else {
-            uint16_t r2b = BK4819_readReg(&c62_bk4819, BK4819_REG_2B);
-            BK4819_writeReg(&c62_bk4819, BK4819_REG_2B, r2b & ~0x0707u);
-            BK4819_writeReg(&c62_bk4819, BK4819_REG_48, 0xB3C1u);
+            if (amActive) {
+                BK4819_writeReg(&c62_bk4819, BK4819_REG_4A, amSavedR4A);
+                BK4819_writeReg(&c62_bk4819, BK4819_REG_13, amSavedR13);
+                amActive = false;
+            }
             bk4819_SetFilterBandwidth(&c62_bk4819, config->bandwidth);
             if (config->rxToneEn)
                 setTone(config->rxTone, false);
@@ -687,6 +730,20 @@ rssi_t radio_getRssi()
         }
     }
 #endif
+    if (amActive && radioMode == OPMODE_AM && radioStatus == RX) {
+        uint16_t r67 = BK4819_readReg(&c62_bk4819, BK4819_REG_67) & 0x01FFu;
+        rssi_t dbm = (rssi_t)((int)r67 / 2 - 160) - amAgcTable[amAgcIdx].db;
+        uint8_t prev = amAgcIdx;
+        if (r67 > 210u && amAgcIdx > 0u) {
+            amAgcIdx--;
+        } else if (r67 < 150u && (amAgcIdx + 1u) < ARRAY_SIZE(amAgcTable)) {
+            amAgcIdx++;
+        }
+        if (amAgcIdx != prev)
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_13,
+                            amAgcTable[amAgcIdx].word);
+        return dbm;
+    }
     return bk4819_get_rssi(&c62_bk4819);
 }
 

@@ -7,11 +7,43 @@
 #include "protocols/WEATHER/Weather.h"
 #include "interfaces/delays.h"
 #include <pthread.h>
+#include <stdio.h>
 #include <string.h>
 
 static pthread_mutex_t wMutex = PTHREAD_MUTEX_INITIALIZER;
 static struct weatherReading readings[WEATHER_MAX_SENSORS];
 static uint8_t readingCount;
+static struct weatherFrame frames[WEATHER_MAX_FRAMES];
+static uint8_t frameNext;
+static uint8_t frameCount;
+
+static void pushFrameLocked(uint8_t proto, uint8_t bits, long long now,
+                            const char *head, const char *body)
+{
+    struct weatherFrame *f = &frames[frameNext];
+    f->proto     = proto;
+    f->bits      = bits;
+    f->timestamp = now;
+    snprintf(f->head, sizeof(f->head), "%s", head);
+    snprintf(f->body, sizeof(f->body), "%s", body);
+    frameNext = (uint8_t)((frameNext + 1u) % WEATHER_MAX_FRAMES);
+    if (frameCount < WEATHER_MAX_FRAMES)
+        frameCount++;
+}
+
+static void logRawFrame(uint8_t proto, uint8_t bits, uint64_t data)
+{
+    long long now = getTick();
+    char head[24], body[28];
+    snprintf(head, sizeof(head), "%s %ub",
+             (proto == WEATHER_PROTO_RAW_FSK) ? "FSK" : "OOK", (unsigned)bits);
+    snprintf(body, sizeof(body), "%04lX%08lX",
+             (unsigned long)((data >> 32) & 0xFFFFu),
+             (unsigned long)(data & 0xFFFFFFFFu));
+    pthread_mutex_lock(&wMutex);
+    pushFrameLocked(proto, bits, now, head, body);
+    pthread_mutex_unlock(&wMutex);
+}
 
 static void storeReading(uint8_t proto, uint8_t id, uint8_t ch,
                          int16_t tempCx10, uint8_t hum, bool battOk)
@@ -51,6 +83,21 @@ static void storeReading(uint8_t proto, uint8_t id, uint8_t ch,
     readings[slot].lastTick = now;
     if (readings[slot].count < 65535u)
         readings[slot].count++;
+
+    const char *pn = (proto == WEATHER_PROTO_LACROSSE) ? "LAC"
+                   : (proto == WEATHER_PROTO_NEXUS)    ? "NEX" : "PRL";
+    int16_t tw = tempCx10 / 10;
+    int16_t td = (tempCx10 < 0 ? -tempCx10 : tempCx10) % 10;
+    char head[24], body[28];
+    snprintf(head, sizeof(head), "%s #%02X C%u", pn, (unsigned)id,
+             (unsigned)ch);
+    if (hum <= 100u)
+        snprintf(body, sizeof(body), "%d.%dC  %u%%  %s", (int)tw, (int)td,
+                 (unsigned)hum, battOk ? "OK" : "LO");
+    else
+        snprintf(body, sizeof(body), "%d.%dC  --  %s", (int)tw, (int)td,
+                 battOk ? "OK" : "LO");
+    pushFrameLocked(proto, 36u, now, head, body);
     pthread_mutex_unlock(&wMutex);
 }
 
@@ -155,11 +202,11 @@ static uint32_t ookPulseTotal;
 
 static void ookDecodeFrame(uint64_t bits, uint8_t count)
 {
-    if (count != 36u)
+    if (count < 16u)
         return;
 
-    /* Nexus / Rubicson: constant 0xF nibble at bits [11:8] */
-    if (((bits >> 8) & 0x0Fu) == 0x0Fu) {
+    /* Nexus / Rubicson: 36 bits, constant 0xF nibble at bits [11:8] */
+    if (count == 36u && (((bits >> 8) & 0x0Fu) == 0x0Fu)) {
         uint8_t id   = (uint8_t)((bits >> 28) & 0xFFu);
         bool battOk  = ((bits >> 27) & 1u) != 0u;
         uint8_t ch   = (uint8_t)(((bits >> 24) & 0x03u) + 1u);
@@ -173,9 +220,9 @@ static void ookDecodeFrame(uint64_t bits, uint8_t count)
         return;
     }
 
-    /* Prologue: nibble 0x9 or 0x5 at [35:32] */
+    /* Prologue: 36 bits, nibble 0x9 or 0x5 at [35:32] */
     uint8_t pNib = (uint8_t)((bits >> 32) & 0x0Fu);
-    if (pNib == 0x09u || pNib == 0x05u) {
+    if (count == 36u && (pNib == 0x09u || pNib == 0x05u)) {
         uint8_t id   = (uint8_t)((bits >> 24) & 0xFFu);
         bool battOk  = ((bits >> 23) & 1u) != 0u;
         uint8_t ch   = (uint8_t)(((bits >> 20) & 0x03u) + 1u);
@@ -186,7 +233,11 @@ static void ookDecodeFrame(uint64_t bits, uint8_t count)
         if (hum > 100u)
             hum = 0xFFu;
         storeReading(WEATHER_PROTO_PROLOGUE, id, ch, rawT, hum, battOk);
+        return;
     }
+
+    /* Store any other OOK frame >= 16 bits in raw history for inspection */
+    logRawFrame(WEATHER_PROTO_RAW_OOK, count, bits);
 }
 
 static void ookProcessSample(int16_t s)
@@ -290,4 +341,34 @@ void weather_clear(void)
 uint32_t weather_pulses(void)
 {
     return ookPulseTotal;
+}
+
+uint8_t weather_frameCount(void)
+{
+    pthread_mutex_lock(&wMutex);
+    uint8_t n = frameCount;
+    pthread_mutex_unlock(&wMutex);
+    return n;
+}
+
+bool weather_getFrame(uint8_t index, struct weatherFrame *out)
+{
+    pthread_mutex_lock(&wMutex);
+    bool ok = (index < frameCount);
+    if (ok) {
+        uint8_t pos = (uint8_t)((frameNext + WEATHER_MAX_FRAMES - 1u - index)
+                                % WEATHER_MAX_FRAMES);
+        *out = frames[pos];
+    }
+    pthread_mutex_unlock(&wMutex);
+    return ok;
+}
+
+void weather_clearFrames(void)
+{
+    pthread_mutex_lock(&wMutex);
+    frameCount   = 0;
+    frameNext    = 0;
+    readingCount = 0;
+    pthread_mutex_unlock(&wMutex);
 }

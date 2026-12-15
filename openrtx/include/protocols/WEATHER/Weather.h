@@ -15,11 +15,22 @@ extern "C" {
 #endif
 
 #define WEATHER_MAX_SENSORS 8
+#define WEATHER_MAX_FRAMES  24
 
 enum weatherProto {
     WEATHER_PROTO_LACROSSE = 0,
     WEATHER_PROTO_NEXUS    = 1,
-    WEATHER_PROTO_PROLOGUE = 2
+    WEATHER_PROTO_PROLOGUE = 2,
+    WEATHER_PROTO_RAW_OOK  = 3,
+    WEATHER_PROTO_RAW_FSK  = 4
+};
+
+struct weatherFrame {
+    uint8_t   proto;
+    uint8_t   bits;
+    long long timestamp;
+    char      head[24];
+    char      body[28];
 };
 
 struct weatherReading {
@@ -39,6 +50,9 @@ uint8_t weather_count(void);
 bool weather_get(uint8_t index, struct weatherReading *out);
 void weather_clear(void);
 uint32_t weather_pulses(void);
+uint8_t weather_frameCount(void);
+bool weather_getFrame(uint8_t index, struct weatherFrame *out);
+void weather_clearFrames(void);
 
 #ifdef __cplusplus
 }
