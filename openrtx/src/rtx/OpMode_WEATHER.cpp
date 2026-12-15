@@ -7,6 +7,7 @@
 #include "rtx/OpMode_WEATHER.hpp"
 #include "protocols/WEATHER/Weather.h"
 #include "interfaces/radio.h"
+#include "interfaces/delays.h"
 
 #define WEATHER_SAMPLE_RATE 48000
 #define WEATHER_HALF_SAMPLES 480
@@ -33,6 +34,7 @@ void OpMode_WEATHER::enable()
 void OpMode_WEATHER::disable()
 {
     stopSampling();
+    radio_disableAfOutput();
     radio_disableRtx();
 }
 
@@ -71,20 +73,41 @@ void OpMode_WEATHER::stopSampling()
 
 void OpMode_WEATHER::update(rtxStatus_t *const status, const bool newCfg)
 {
-    (void)newCfg;
-
-    if (status->opStatus == OFF) {
+    if (status->opStatus != RX || newCfg) {
+        stopSampling();
+        radio_disableRtx();
         radio_enableRx();
+        radio_enableAfOutput();
         status->opStatus = RX;
         startSampling();
     }
 
-    if (!sampling)
+    if (!sampling) {
+        radio_enableAfOutput();
         startSampling();
-
-    if (sampling) {
-        dataBlock_t blk = inputStream_getData(rxStream);
-        if (blk.data != nullptr && blk.len > 0)
-            weather_pushSamples(blk.data, blk.len);
     }
+
+    if (!sampling) {
+        sleepFor(0, 10);
+        return;
+    }
+
+    enum PathStatus path = audioPath_getStatus(rxPath);
+    if (path == PATH_SUSPENDED) {
+        sleepFor(0, 10);
+        return;
+    }
+
+    dataBlock_t blk = { nullptr, 0 };
+    if (path == PATH_OPEN && rxStream >= 0)
+        blk = inputStream_getData(rxStream);
+
+    if (blk.data == nullptr) {
+        stopSampling();
+        sleepFor(0, 10);
+        return;
+    }
+
+    if (blk.len > 0)
+        weather_pushSamples(blk.data, blk.len);
 }

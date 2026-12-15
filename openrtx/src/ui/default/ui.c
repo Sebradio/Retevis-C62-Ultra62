@@ -254,6 +254,7 @@ const char *settings_items[] =
     "M17",
 #endif
     "FM",
+    "AM Avia",
 #ifdef CONFIG_TETRA
     "TETRA",
 #endif
@@ -592,6 +593,7 @@ const uint8_t settings_num = sizeof(settings_items)/sizeof(settings_items[0]);
  * use at the top, then the rest
  */
 static const uint8_t settingsModeItems[] = { S_FM,
+                                             S_AM,
 #ifdef CONFIG_M17
                                              S_M17,
 #endif
@@ -615,6 +617,7 @@ static const uint8_t settingsModeItems[] = { S_FM,
 #endif
                                            };
 static const uint8_t settingsModeOf[] = { OPMODE_FM,
+                                          OPMODE_AM,
 #ifdef CONFIG_M17
                                           OPMODE_M17,
 #endif
@@ -10576,6 +10579,7 @@ void ui_updateFSM(bool *sync_rtx)
                             break;
 #endif
                         case S_FM:
+                        case S_AM:
                             state.ui_screen = SETTINGS_FM;
                             break;
 
@@ -10807,8 +10811,12 @@ void ui_updateFSM(bool *sync_rtx)
                     _ui_menuUp(display_num);
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                     _ui_menuDown(display_num);
-                else if(msg.keys & KEY_ENTER)
-                    ui_state.edit_mode = !ui_state.edit_mode;
+                else if(msg.keys & KEY_ENTER) {
+                    if(ui_state.menu_selected == D_THEME)
+                        state.settings.uiTheme = !state.settings.uiTheme;
+                    else
+                        ui_state.edit_mode = !ui_state.edit_mode;
+                }
                 else if(msg.keys & KEY_ESC)
                     _ui_menuBack(MENU_SETTINGS);
                 break;
@@ -11245,8 +11253,12 @@ void ui_updateFSM(bool *sync_rtx)
                     _ui_changeFmSetting(ui_state.menu_selected, 1);
                     *sync_rtx = true;
                 }
-                else if(msg.keys & KEY_ENTER)
-                    ui_state.edit_mode = !ui_state.edit_mode;
+                else if(msg.keys & KEY_ENTER) {
+                    if(ui_state.menu_selected == D_THEME)
+                        state.settings.uiTheme = !state.settings.uiTheme;
+                    else
+                        ui_state.edit_mode = !ui_state.edit_mode;
+                }
                 else if(msg.keys & KEY_ESC)
                 {
                     if(ui_state.edit_mode)

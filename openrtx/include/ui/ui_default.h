@@ -185,6 +185,7 @@ enum settingsItems
     S_M17,
 #endif
     S_FM,
+    S_AM,
 #ifdef CONFIG_TETRA
     S_TETRA,
 #endif

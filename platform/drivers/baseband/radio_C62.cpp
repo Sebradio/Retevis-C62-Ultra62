@@ -449,11 +449,23 @@ void radio_enableRx()
     } else {
         if (flatFieldsApplied)
             restoreFmFields();
-        bk4819_SetFilterBandwidth(&c62_bk4819, config->bandwidth);
-        if (config->rxToneEn)
-            setTone(config->rxTone, false);
-        else
+        if (radioMode == OPMODE_AM) {
+            /* AM aviation: bypass FM de-emphasis, widest RF filter, boost AF */
+            uint16_t r2b = BK4819_readReg(&c62_bk4819, BK4819_REG_2B);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_2B, r2b | 0x0100u);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_43, 0x7E28u);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_48, 0xB3E8u);
             BK4819_writeReg(&c62_bk4819, BK4819_REG_51, 0);
+        } else {
+            uint16_t r2b = BK4819_readReg(&c62_bk4819, BK4819_REG_2B);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_2B, r2b & ~0x0707u);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_48, 0xB3C1u);
+            bk4819_SetFilterBandwidth(&c62_bk4819, config->bandwidth);
+            if (config->rxToneEn)
+                setTone(config->rxTone, false);
+            else
+                BK4819_writeReg(&c62_bk4819, BK4819_REG_51, 0);
+        }
     }
 
     bk4819_rx_on(&c62_bk4819);

@@ -2456,10 +2456,10 @@ void _ui_drawMainTop(ui_state_t * ui_state)
     static const color_t idBorder = { 40, 84, 132, 255 };
     static const color_t idIce    = { 79, 168, 255, 255 };
     static const color_t idZone   = { 128, 208, 255, 255 };
-    static const color_t kwBg     = { 232, 184, 40, 255 };
-    static const color_t kwCard   = { 242, 198, 56, 255 };
-    static const color_t kwSub    = { 214, 168, 32, 255 };
-    static const color_t kwInk    = { 14, 16, 18, 255 };
+    static const color_t kwBg     = { 240, 195, 45, 255 };
+    static const color_t kwCard   = { 248, 208, 60, 255 };
+    static const color_t kwSub    = { 222, 178, 36, 255 };
+    static const color_t kwInk    = {   0,   0,  0, 255 };
 
     color_t cCard   = kw ? kwCard : idCard;
     color_t cSub    = kw ? kwSub  : idSub;
@@ -2520,22 +2520,7 @@ void _ui_drawMainTop(ui_state_t * ui_state)
         gfx_drawRect(pill, pw, (uint16_t)(layout.top_h - 4), pillBg, true);
         point_t pt = { (uint16_t)(topFreeLeft + 3), layout.top_pos.y };
         gfx_print(pt, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, pillFg, "%s", mTag);
-        topFreeLeft += pw + 2;
-
-        const char *vmTag = (last_state.ui_screen == MAIN_MEM) ? "MEM" : "VFO";
-        uint16_t vw = (uint16_t)(strlen(vmTag) * 6 + 4);
-        point_t vpill = { topFreeLeft, 2 };
-        if (kw) {
-            gfx_drawRect(vpill, vw, (uint16_t)(layout.top_h - 4), kwInk, true);
-            point_t vt = { (uint16_t)(topFreeLeft + 2), layout.top_pos.y };
-            gfx_print(vt, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, kwBg, "%s", vmTag);
-        } else {
-            gfx_drawRect(vpill, vw, (uint16_t)(layout.top_h - 4), idBorder, true);
-            point_t vt = { (uint16_t)(topFreeLeft + 2), layout.top_pos.y };
-            gfx_print(vt, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, color_white, "%s",
-                      vmTag);
-        }
-        topFreeLeft += vw + 3;
+        topFreeLeft += pw + 3;
     }
     /* Active Zone pill on left (Icom ID-52 style) when a zone is selected */
     if (last_state.settings.activeZone != 0
@@ -2606,6 +2591,25 @@ void _ui_drawMainTop(ui_state_t * ui_state)
                     layout.status_v_pad};
     gfx_drawBattery(bat_pos, bat_width, bat_height, last_state.charge);
     right = bat_pos.x;
+#endif
+#if CONFIG_SCREEN_HEIGHT > 127
+    /* VFO / MEM badge on the right, left of battery (zero overlap with clock) */
+    {
+        bool kw = (last_state.settings.uiTheme != 0);
+        const char *vmTag = (last_state.ui_screen == MAIN_MEM) ? "MEM" : "VFO";
+        uint16_t vw = (uint16_t)(strlen(vmTag) * 6 + 4);
+        if (right > vw + 4) {
+            right -= vw + 3;
+            point_t vpill = { right, 2 };
+            color_t vbg = kw ? (color_t){ 0, 0, 0, 255 }
+                             : (color_t){ 40, 84, 132, 255 };
+            color_t vfg = kw ? (color_t){ 240, 195, 45, 255 } : color_white;
+            gfx_drawRect(vpill, vw, (uint16_t)(layout.top_h - 4), vbg, true);
+            point_t vt = { (uint16_t)(right + 2), layout.top_pos.y };
+            gfx_print(vt, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, vfg, "%s", vmTag);
+            right -= 2;
+        }
+    }
 #endif
     // T mode: the talkgroup filter, if the built-in list defines any,
     // yellow while it holds calls back; or a held talkgroup, named as in
@@ -3011,8 +3015,8 @@ void _ui_drawMainBottom()
     bool kw = (last_state.settings.uiTheme != 0);
     static const color_t idNavy = { 11, 36, 68, 255 };
     static const color_t idIce  = { 79, 168, 255, 255 };
-    static const color_t kwBg   = { 232, 184, 40, 255 };
-    static const color_t kwInk  = { 14, 16, 18, 255 };
+    static const color_t kwBg   = { 240, 195, 45, 255 };
+    static const color_t kwInk  = {   0,   0,  0, 255 };
     point_t footBg = { 0, (uint16_t)(meter_pos.y - 2) };
     gfx_drawRect(footBg, CONFIG_SCREEN_WIDTH,
                  (uint16_t)(CONFIG_SCREEN_HEIGHT - footBg.y),
@@ -3158,7 +3162,7 @@ void _ui_drawMainVFO(ui_state_t* ui_state)
 {
     gfx_clearScreen();
     if (last_state.settings.uiTheme != 0) {
-        static const color_t kwBg = { 232, 184, 40, 255 };
+        static const color_t kwBg = { 240, 195, 45, 255 };
         point_t o = { 0, 0 };
         gfx_drawRect(o, CONFIG_SCREEN_WIDTH, CONFIG_SCREEN_HEIGHT, kwBg, true);
     }
@@ -3262,7 +3266,7 @@ void _ui_drawMainMEM(ui_state_t* ui_state)
 {
     gfx_clearScreen();
     if (last_state.settings.uiTheme != 0) {
-        static const color_t kwBg = { 232, 184, 40, 255 };
+        static const color_t kwBg = { 240, 195, 45, 255 };
         point_t o = { 0, 0 };
         gfx_drawRect(o, CONFIG_SCREEN_WIDTH, CONFIG_SCREEN_HEIGHT, kwBg, true);
     }

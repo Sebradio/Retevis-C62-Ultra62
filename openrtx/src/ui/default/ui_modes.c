@@ -99,22 +99,22 @@ static color_t _ui_mdInk(color_t c)
     if (last_state.settings.uiTheme == 0)
         return c;
     if (c.r == color_white.r && c.g == color_white.g && c.b == color_white.b)
-        return (color_t){ 14, 16, 18, 255 };
+        return (color_t){ 0, 0, 0, 255 };
     if (c.r == mdMuted.r && c.g == mdMuted.g && c.b == mdMuted.b)
-        return (color_t){ 75, 58, 12, 255 };
+        return (color_t){ 28, 22, 4, 255 };
     if ((c.r == mdVoice.r && c.g == mdVoice.g)
         || (c.r == mdGood.r && c.g == mdGood.g)
         || (c.r == mdPlace.r && c.g == mdPlace.g))
-        return (color_t){ 12, 96, 28, 255 };
+        return (color_t){ 0, 72, 15, 255 };
     if (c.r == mdGroup.r && c.g == mdGroup.g)
-        return (color_t){ 20, 50, 120, 255 };
+        return (color_t){ 10, 25, 80, 255 };
     if (c.r == mdTx.r && c.g == mdTx.g)
-        return (color_t){ 170, 20, 15, 255 };
+        return (color_t){ 160, 10, 10, 255 };
     if ((c.r == yellow_fab413.r && c.g == yellow_fab413.g)
         || (c.r == mdTalk.r && c.g == mdTalk.g)
         || (c.r == mdWarn.r && c.g == mdWarn.g))
-        return (color_t){ 130, 55, 5, 255 };
-    return (color_t){ 14, 16, 18, 255 };
+        return (color_t){ 100, 38, 0, 255 };
+    return (color_t){ 0, 0, 0, 255 };
 }
 
 /** Traffic light colour of a reading */
@@ -523,13 +523,16 @@ static void _ui_mdMeter(const char *l1, unsigned v1, unsigned max1, color_t c1,
 #endif
     _ui_mdBar(pos, width, bar, label, l1, v1, max1, c1);
     if (mark > 0 && mark <= max1) {
+        color_t tickCol = (last_state.settings.uiTheme != 0)
+                              ? (color_t){ 170, 15, 10, 255 }
+                              : yellow_fab413;
         uint16_t x = pos.x + label + (width - label - 1) * mark / max1;
         point_t top = { x, (uint16_t)(pos.y - 1) };
         point_t bottom = { x, (uint16_t)(pos.y + bar) };
-        gfx_drawLine(top, bottom, yellow_fab413);
+        gfx_drawLine(top, bottom, tickCol);
         top.x++;
         bottom.x++;
-        gfx_drawLine(top, bottom, yellow_fab413);
+        gfx_drawLine(top, bottom, tickCol);
     }
     pos.y += bar + gap;
     _ui_mdBar(pos, width, bar, label, l2, v2, max2, c2);
@@ -632,8 +635,7 @@ static void _ui_mdLines(point_t *big, point_t *small)
     *big = layout.line3_pos;
     *small = layout.line4_pos;
 #if CONFIG_SCREEN_HEIGHT > 127
-    big->y -= 6;
-    small->y -= 3;
+    big->y -= 7;
 #endif
 }
 
@@ -641,13 +643,13 @@ static void _ui_mdDrawMemTitle(point_t big, color_t color,
                                const char *name, const char *freq)
 {
     color_t memFreqCol = (last_state.settings.uiTheme != 0)
-                             ? (color_t){ 20, 45, 95, 255 }
+                             ? (color_t){ 15, 35, 85, 255 }
                              : (color_t){ 110, 210, 255, 255 };
-    point_t namePos = { big.x, (uint16_t)(big.y - 6) };
+    point_t namePos = { big.x, (uint16_t)(big.y - 7) };
     _ui_mdBigLine(namePos, FONT_SIZE_12PT, 0, NULL, color, name, color);
     if (freq != NULL && freq[0] != '\0') {
         point_t freqPos = { (uint16_t)(CONFIG_SCREEN_WIDTH / 2),
-                            (uint16_t)(big.y + 4) };
+                            (uint16_t)(big.y + 1) };
         gfx_print(freqPos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER,
                   memFreqCol, "%s MHz", freq);
     }
@@ -4482,7 +4484,10 @@ void _ui_drawWeatherMain(ui_state_t *ui_state, bool memory)
         _ui_mdLines(&big, &small);
         _ui_mdBigLine(big, FONT_SIZE_12PT, 0, NULL, mdMuted,
                       "Ecoute 433 MHz", mdMuted);
-        _ui_mdSmallLine(small, mdMuted, "FSK / OOK capteurs");
+        char st[32];
+        snprintf(st, sizeof(st), "FSK/OOK  RX:%lu",
+                 (unsigned long)weather_pulses());
+        _ui_mdSmallLine(small, mdMuted, st);
     } else {
         long long now = getTick();
         point_t pos = { (uint16_t)(layout.horizontal_pad + 2),

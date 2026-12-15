@@ -145,12 +145,13 @@ static void fskProcessSample(int16_t s)
 /* ── OOK/ASK (Nexus/Rubicson & Prologue) via 48 kHz envelope energy ──────── */
 
 static uint32_t ookEnv;
-static uint32_t ookNoise = 300;
-static bool     ookHigh;
+static uint32_t ookNoise = 1200;
+static bool     ookCarrier;
 static uint32_t ookPulseSamples;
 static uint32_t ookGapSamples;
 static uint64_t ookBits;
 static uint8_t  ookBitCount;
+static uint32_t ookPulseTotal;
 
 static void ookDecodeFrame(uint64_t bits, uint8_t count)
 {
@@ -191,31 +192,35 @@ static void ookDecodeFrame(uint64_t bits, uint8_t count)
 static void ookProcessSample(int16_t s)
 {
     uint32_t mag = (uint32_t)(s < 0 ? -s : s);
-    ookEnv += (mag - ookEnv) >> 3;
-    if (ookEnv < ookNoise)
-        ookNoise += (ookEnv - ookNoise) >> 6;
+    ookEnv += (mag - ookEnv) >> 2;
+    /* Noise floor tracks the FM discriminator idle noise (fast rise, slow decay) */
+    if (ookEnv > ookNoise)
+        ookNoise += (ookEnv - ookNoise) >> 4;
     else
         ookNoise += (ookEnv - ookNoise) >> 9;
+    if (ookNoise < 600u)
+        ookNoise = 600u;
 
-    uint32_t thresh = (ookNoise * 2u) + 400u;
-    bool high = (ookEnv > thresh);
+    /* On FM discriminator (BYPASS), OOK carrier ON causes quieting (env drops) */
+    bool carrier = (ookEnv * 2u) < ookNoise;
 
-    if (high) {
-        if (!ookHigh) {
+    if (carrier) {
+        if (!ookCarrier) {
             /* End of gap: ~48 samples/ms */
-            if (ookPulseSamples >= 10u && ookPulseSamples <= 45u) {
-                if (ookGapSamples >= 165u && ookGapSamples <= 240u) {
+            if (ookPulseSamples >= 10u && ookPulseSamples <= 48u) {
+                ookPulseTotal++;
+                if (ookGapSamples >= 155u && ookGapSamples <= 260u) {
                     /* Sync ~4 ms */
                     ookDecodeFrame(ookBits, ookBitCount);
                     ookBits     = 0;
                     ookBitCount = 0;
-                } else if (ookGapSamples >= 35u && ookGapSamples <= 68u) {
+                } else if (ookGapSamples >= 32u && ookGapSamples <= 70u) {
                     /* Bit 0 (~1 ms gap) */
                     if (ookBitCount < 64u) {
                         ookBits = (ookBits << 1);
                         ookBitCount++;
                     }
-                } else if (ookGapSamples >= 75u && ookGapSamples <= 125u) {
+                } else if (ookGapSamples >= 72u && ookGapSamples <= 135u) {
                     /* Bit 1 (~2 ms gap) */
                     if (ookBitCount < 64u) {
                         ookBits = (ookBits << 1) | 1ULL;
@@ -229,14 +234,14 @@ static void ookProcessSample(int16_t s)
             }
             ookPulseSamples = 0;
             ookGapSamples   = 0;
-            ookHigh         = true;
+            ookCarrier      = true;
         }
         ookPulseSamples++;
     } else {
-        if (ookHigh)
-            ookHigh = false;
+        if (ookCarrier)
+            ookCarrier = false;
         ookGapSamples++;
-        if (ookGapSamples > 300u)
+        if (ookGapSamples > 320u)
             ookBitCount = 0;
     }
 }
@@ -280,4 +285,9 @@ void weather_clear(void)
     pthread_mutex_lock(&wMutex);
     readingCount = 0;
     pthread_mutex_unlock(&wMutex);
+}
+
+uint32_t weather_pulses(void)
+{
+    return ookPulseTotal;
 }

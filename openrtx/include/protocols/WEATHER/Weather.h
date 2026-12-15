@@ -38,6 +38,7 @@ void weather_pushSamples(const int16_t *samples, uint32_t count);
 uint8_t weather_count(void);
 bool weather_get(uint8_t index, struct weatherReading *out);
 void weather_clear(void);
+uint32_t weather_pulses(void);
 
 #ifdef __cplusplus
 }
