@@ -452,6 +452,8 @@ static const uint8_t modePickModes[] = {
 #ifdef CONFIG_POCSAG
     OPMODE_POCSAG,
 #endif
+    OPMODE_AM,
+    OPMODE_WEATHER,
 };
 static const char *const modePickNames[] = {
     "FM",
@@ -479,6 +481,8 @@ static const char *const modePickNames[] = {
 #ifdef CONFIG_POCSAG
     "POCSAG",
 #endif
+    "AM Avia",
+    "Meteo 433",
 };
 #define MODE_PICK_COUNT (sizeof(modePickModes) / sizeof(modePickModes[0]))
 
@@ -564,6 +568,10 @@ int _ui_getDisplayValueName(char *buf, uint8_t max_len, uint8_t index)
                       styles[last_state.settings.batteryStyle & 3]);
             return 0;
         }
+        case D_THEME:
+            sniprintf(buf, max_len, "%s",
+                      last_state.settings.uiTheme ? "Kenwood" : "Classique");
+            return 0;
     }
     sniprintf(buf, max_len, "%d", value);
     return 0;
@@ -2961,6 +2969,8 @@ static const char *_ui_cheditModeShort(uint8_t mode)
         case OPMODE_YSF:   return "YSF";
         case OPMODE_DSTAR: return "DST";
         case OPMODE_POCSAG: return "POC";
+        case OPMODE_AM:     return "AM";
+        case OPMODE_WEATHER: return "MET";
         default:           return "?";
     }
 }
@@ -2977,6 +2987,8 @@ static const char *_ui_cheditModeLong(uint8_t mode)
         case OPMODE_YSF:   return "YSF";
         case OPMODE_DSTAR: return "D-STAR";
         case OPMODE_POCSAG: return "POCSAG";
+        case OPMODE_AM:     return "AM Avia";
+        case OPMODE_WEATHER: return "Meteo 433";
         default:           return "?";
     }
 }
@@ -3609,6 +3621,8 @@ static bool _ui_drawMacroGrid(ui_state_t *ui_state)
 #ifdef CONFIG_POCSAG
         case OPMODE_POCSAG: mode = "POCSAG"; break;
 #endif
+        case OPMODE_AM:     mode = "AM Avia"; break;
+        case OPMODE_WEATHER: mode = "Meteo"; break;
         default: break;
     }
 
@@ -3885,6 +3899,8 @@ static const char *_ui_zoneModeTag(uint8_t mode)
         case OPMODE_YSF:    return "YSF";
         case OPMODE_DSTAR:  return "DST";
         case OPMODE_POCSAG: return "POC";
+        case OPMODE_AM:     return "AM";
+        case OPMODE_WEATHER: return "MET";
         default:            return "?";
     }
 }

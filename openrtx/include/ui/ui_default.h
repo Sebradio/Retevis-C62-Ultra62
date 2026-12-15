@@ -224,7 +224,8 @@ enum displayItems
     D_TIMER,
     D_DIM_TIMER,
     D_DIM_LEVEL,
-    D_BATTERY
+    D_BATTERY,
+    D_THEME
 };
 
 #ifdef CONFIG_GPS

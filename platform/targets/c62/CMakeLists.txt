@@ -323,7 +323,9 @@ target_sources(app PRIVATE
 # POCSAG receive (CONFIG_POCSAG in hwconfig.h)
 target_sources(app PRIVATE
   ${OPENRTX_ROOT}/openrtx/src/protocols/POCSAG/Pocsag.c
-  ${OPENRTX_ROOT}/openrtx/src/rtx/OpMode_POCSAG.cpp)
+  ${OPENRTX_ROOT}/openrtx/src/rtx/OpMode_POCSAG.cpp
+  ${OPENRTX_ROOT}/openrtx/src/protocols/WEATHER/Weather.c
+  ${OPENRTX_ROOT}/openrtx/src/rtx/OpMode_WEATHER.cpp)
 target_sources(app PRIVATE ${OPENRTX_ROOT}/openrtx/src/core/bcast.c)
 target_sources(app PRIVATE ${OPENRTX_ROOT}/openrtx/src/core/replay.c)
 target_sources(app PRIVATE ${OPENRTX_ROOT}/openrtx/src/core/dtmf.c)

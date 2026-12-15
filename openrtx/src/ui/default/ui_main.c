@@ -2449,62 +2449,93 @@ void _ui_drawMainTop(ui_state_t * ui_state)
      * 2. Sub-info strip (y=91..110)
      * 3. Navy header bar (y=0..17) with ice-blue rule
      */
+    bool kw = (last_state.settings.uiTheme != 0);
     static const color_t idNavy   = { 11, 36, 68, 255 };
     static const color_t idCard   = { 9, 22, 38, 255 };
     static const color_t idSub    = { 6, 15, 26, 255 };
     static const color_t idBorder = { 40, 84, 132, 255 };
     static const color_t idIce    = { 79, 168, 255, 255 };
     static const color_t idZone   = { 128, 208, 255, 255 };
+    static const color_t kwBg     = { 232, 184, 40, 255 };
+    static const color_t kwCard   = { 242, 198, 56, 255 };
+    static const color_t kwSub    = { 214, 168, 32, 255 };
+    static const color_t kwInk    = { 14, 16, 18, 255 };
+
+    color_t cCard   = kw ? kwCard : idCard;
+    color_t cSub    = kw ? kwSub  : idSub;
+    color_t cBorder = kw ? kwInk  : idBorder;
+    color_t cHdr    = kw ? kwBg   : idNavy;
+    color_t cRule   = kw ? kwInk  : idIce;
+    color_t cInk    = kw ? kwInk  : color_white;
 
     point_t cardPos = { 2, (uint16_t)(layout.top_h + 3) };
     uint16_t cardH = (uint16_t)(CONFIG_SCREEN_HEIGHT - layout.bottom_h - layout.bottom_pad - layout.top_h - 28);
-    gfx_drawRect(cardPos, CONFIG_SCREEN_WIDTH - 4, cardH, idCard, true);
-    gfx_drawRect(cardPos, CONFIG_SCREEN_WIDTH - 4, cardH, idBorder, false);
+    gfx_drawRect(cardPos, CONFIG_SCREEN_WIDTH - 4, cardH, cCard, true);
+    gfx_drawRect(cardPos, CONFIG_SCREEN_WIDTH - 4, cardH, cBorder, false);
 
     point_t subPos = { 2, (uint16_t)(cardPos.y + cardH + 2) };
     uint16_t subH = (uint16_t)(CONFIG_SCREEN_HEIGHT - layout.bottom_h - layout.bottom_pad - subPos.y - 3);
     if (subH > 6) {
-        gfx_drawRect(subPos, CONFIG_SCREEN_WIDTH - 4, subH, idSub, true);
-        gfx_drawRect(subPos, CONFIG_SCREEN_WIDTH - 4, 1, idBorder, true);
+        gfx_drawRect(subPos, CONFIG_SCREEN_WIDTH - 4, subH, cSub, true);
+        gfx_drawRect(subPos, CONFIG_SCREEN_WIDTH - 4, 1, cBorder, true);
     }
 
     point_t hdrPos = { 0, 0 };
-    gfx_drawRect(hdrPos, CONFIG_SCREEN_WIDTH, layout.top_h, idNavy, true);
+    gfx_drawRect(hdrPos, CONFIG_SCREEN_WIDTH, layout.top_h, cHdr, true);
     point_t hdrRule = { 0, layout.top_h };
-    gfx_drawRect(hdrRule, CONFIG_SCREEN_WIDTH, 1, idIce, true);
+    gfx_drawRect(hdrRule, CONFIG_SCREEN_WIDTH, 1, cRule, true);
 #endif
 #ifdef CONFIG_RTC
     // Print clock on top bar
     datetime_t local_time = utcToLocalTime(last_state.time,
                                            last_state.settings.utc_timezone);
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-              color_white, "%02d:%02d:%02d", local_time.hour,
+              cInk, "%02d:%02d:%02d", local_time.hour,
               local_time.minute, local_time.second);
 #endif
     topFreeLeft = layout.horizontal_pad;
     topFreeRight = CONFIG_SCREEN_WIDTH - layout.horizontal_pad;
 
 #if CONFIG_SCREEN_HEIGHT > 127
-    /* Mode pill badge (Icom ID-52 style) on left */
+    /* Mode pill badge + VFO/MEM badge on left */
     {
         const char *mTag = "FM";
         switch (last_state.channel.mode) {
-            case OPMODE_DMR:    mTag = "DMR"; break;
-            case OPMODE_M17:    mTag = "M17"; break;
-            case OPMODE_TETRA:  mTag = "TET"; break;
-            case OPMODE_NXDN:   mTag = "NXD"; break;
-            case OPMODE_P25:    mTag = "P25"; break;
-            case OPMODE_YSF:    mTag = "YSF"; break;
-            case OPMODE_DSTAR:  mTag = "DST"; break;
-            case OPMODE_POCSAG: mTag = "POC"; break;
+            case OPMODE_DMR:     mTag = "DMR"; break;
+            case OPMODE_M17:     mTag = "M17"; break;
+            case OPMODE_TETRA:   mTag = "TET"; break;
+            case OPMODE_NXDN:    mTag = "NXD"; break;
+            case OPMODE_P25:     mTag = "P25"; break;
+            case OPMODE_YSF:     mTag = "YSF"; break;
+            case OPMODE_DSTAR:   mTag = "DST"; break;
+            case OPMODE_POCSAG:  mTag = "POC"; break;
+            case OPMODE_AM:      mTag = "AM";  break;
+            case OPMODE_WEATHER: mTag = "MET"; break;
             default: break;
         }
         uint16_t pw = (uint16_t)(strlen(mTag) * 6 + 6);
         point_t pill = { topFreeLeft, 2 };
-        gfx_drawRect(pill, pw, (uint16_t)(layout.top_h - 4), idIce, true);
+        color_t pillBg = kw ? kwInk : idIce;
+        color_t pillFg = kw ? kwBg  : color_black;
+        gfx_drawRect(pill, pw, (uint16_t)(layout.top_h - 4), pillBg, true);
         point_t pt = { (uint16_t)(topFreeLeft + 3), layout.top_pos.y };
-        gfx_print(pt, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, color_black, "%s", mTag);
-        topFreeLeft += pw + 3;
+        gfx_print(pt, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, pillFg, "%s", mTag);
+        topFreeLeft += pw + 2;
+
+        const char *vmTag = (last_state.ui_screen == MAIN_MEM) ? "MEM" : "VFO";
+        uint16_t vw = (uint16_t)(strlen(vmTag) * 6 + 4);
+        point_t vpill = { topFreeLeft, 2 };
+        if (kw) {
+            gfx_drawRect(vpill, vw, (uint16_t)(layout.top_h - 4), kwInk, true);
+            point_t vt = { (uint16_t)(topFreeLeft + 2), layout.top_pos.y };
+            gfx_print(vt, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, kwBg, "%s", vmTag);
+        } else {
+            gfx_drawRect(vpill, vw, (uint16_t)(layout.top_h - 4), idBorder, true);
+            point_t vt = { (uint16_t)(topFreeLeft + 2), layout.top_pos.y };
+            gfx_print(vt, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, color_white, "%s",
+                      vmTag);
+        }
+        topFreeLeft += vw + 3;
     }
     /* Active Zone pill on left (Icom ID-52 style) when a zone is selected */
     if (last_state.settings.activeZone != 0
@@ -2977,12 +3008,16 @@ void _ui_drawMainBottom()
     point_t meter_pos = { layout.horizontal_pad,
                           CONFIG_SCREEN_HEIGHT - meter_height - layout.bottom_pad};
 #if CONFIG_SCREEN_HEIGHT > 127
+    bool kw = (last_state.settings.uiTheme != 0);
     static const color_t idNavy = { 11, 36, 68, 255 };
     static const color_t idIce  = { 79, 168, 255, 255 };
+    static const color_t kwBg   = { 232, 184, 40, 255 };
+    static const color_t kwInk  = { 14, 16, 18, 255 };
     point_t footBg = { 0, (uint16_t)(meter_pos.y - 2) };
     gfx_drawRect(footBg, CONFIG_SCREEN_WIDTH,
-                 (uint16_t)(CONFIG_SCREEN_HEIGHT - footBg.y), idNavy, true);
-    gfx_drawRect(footBg, CONFIG_SCREEN_WIDTH, 1, idIce, true);
+                 (uint16_t)(CONFIG_SCREEN_HEIGHT - footBg.y),
+                 kw ? kwBg : idNavy, true);
+    gfx_drawRect(footBg, CONFIG_SCREEN_WIDTH, 1, kw ? kwInk : idIce, true);
 #endif
     uint8_t mic_level = platform_getMicLevel();
     switch(last_state.channel.mode)
@@ -3057,6 +3092,7 @@ extern void _ui_drawDstarMain(ui_state_t *ui_state, bool memory);
 #ifdef CONFIG_POCSAG
 extern void _ui_drawPocsagMain(ui_state_t *ui_state, bool memory);
 #endif
+extern void _ui_drawWeatherMain(ui_state_t *ui_state, bool memory);
 
 /**
  * Main screens drawn by ui_modes.c: FM, M17, DMR, NXDN, P25 and YSF.
@@ -3069,9 +3105,13 @@ static bool _ui_drawModeMain(ui_state_t *ui_state, bool memory)
     {
         #ifdef CONFIG_UI_FM_SCREEN
         case OPMODE_FM:
+        case OPMODE_AM:
             _ui_drawFmMain(ui_state, memory);
             return true;
         #endif
+        case OPMODE_WEATHER:
+            _ui_drawWeatherMain(ui_state, memory);
+            return true;
         #ifdef CONFIG_DMR_RX
         case OPMODE_DMR:
             _ui_drawDmrMain(ui_state, memory);
@@ -3117,6 +3157,11 @@ static bool _ui_drawModeMain(ui_state_t *ui_state, bool memory)
 void _ui_drawMainVFO(ui_state_t* ui_state)
 {
     gfx_clearScreen();
+    if (last_state.settings.uiTheme != 0) {
+        static const color_t kwBg = { 232, 184, 40, 255 };
+        point_t o = { 0, 0 };
+        gfx_drawRect(o, CONFIG_SCREEN_WIDTH, CONFIG_SCREEN_HEIGHT, kwBg, true);
+    }
     #ifdef CONFIG_TETRA
     _ui_drawTetraAlarm();
     #endif
@@ -3216,6 +3261,11 @@ static void _ui_drawChannelEntry(const ui_state_t *ui_state)
 void _ui_drawMainMEM(ui_state_t* ui_state)
 {
     gfx_clearScreen();
+    if (last_state.settings.uiTheme != 0) {
+        static const color_t kwBg = { 232, 184, 40, 255 };
+        point_t o = { 0, 0 };
+        gfx_drawRect(o, CONFIG_SCREEN_WIDTH, CONFIG_SCREEN_HEIGHT, kwBg, true);
+    }
     #ifdef CONFIG_TETRA
     _ui_drawTetraAlarm();
     #endif

@@ -502,7 +502,7 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
 
     if(keyed && (status->opStatus != TX))
     {
-        if(status->txDisable != 0)
+        if((status->txDisable != 0) || (status->opMode == OPMODE_AM))
         {
             // Rising edge only so a mid-TX TOT cut-off is not overwritten
             if(!prevKeyed && !txRefused)

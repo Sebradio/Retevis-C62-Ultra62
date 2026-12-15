@@ -83,7 +83,9 @@ enum opmode
     OPMODE_P25  = 7,        /**< P25 Phase 1 (receive/transmit) */
     OPMODE_YSF  = 8,        /**< Yaesu System Fusion (receive/transmit) */
     OPMODE_DSTAR = 9,       /**< D-STAR DV (receive/transmit) */
-    OPMODE_POCSAG = 10      /**< POCSAG pager (receive) */
+    OPMODE_POCSAG = 10,     /**< POCSAG pager (receive) */
+    OPMODE_AM = 11,         /**< Analog AM Aviation (receive) */
+    OPMODE_WEATHER = 12     /**< 433 MHz weather sensors (receive) */
 };
 
 /**

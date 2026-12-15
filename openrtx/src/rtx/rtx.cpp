@@ -37,6 +37,7 @@
 #ifdef CONFIG_POCSAG
 #include "rtx/OpMode_POCSAG.hpp"
 #endif
+#include "rtx/OpMode_WEATHER.hpp"
 
 static pthread_mutex_t   *cfgMutex;     // Mutex for incoming config messages
 static const rtxStatus_t *newCnf;       // Pointer for incoming config messages
@@ -79,6 +80,7 @@ static OpMode_DSTAR dstarMode;          // D-STAR mode handler
 #ifdef CONFIG_POCSAG
 static OpMode_POCSAG pocsagMode;        // POCSAG receive mode handler
 #endif
+static OpMode_WEATHER weatherMode;      // 433 MHz weather sensor decoder
 
 
 void rtx_init(pthread_mutex_t *m)
@@ -206,7 +208,8 @@ void rtx_task()
             switch(rtxStatus.opMode)
             {
                 case OPMODE_NONE: currMode = &noMode;  break;
-                case OPMODE_FM:   currMode = &fmMode;  break;
+                case OPMODE_FM:
+                case OPMODE_AM:   currMode = &fmMode;  break;
                 #ifdef CONFIG_M17
                 case OPMODE_M17:  currMode = &m17Mode; break;
                 #endif
@@ -234,6 +237,7 @@ void rtx_task()
                 #ifdef CONFIG_POCSAG
                 case OPMODE_POCSAG: currMode = &pocsagMode; break;
                 #endif
+                case OPMODE_WEATHER: currMode = &weatherMode; break;
                 default:   currMode = &noMode;
             }
 

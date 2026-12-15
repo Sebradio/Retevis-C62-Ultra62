@@ -287,7 +287,8 @@ const char *display_items[] =
     "Screen off timer",
     "Dim timer",
     "Dim level",
-    "Battery"
+    "Battery",
+    "Theme"
 };
 
 #ifdef CONFIG_GPS
@@ -1085,9 +1086,12 @@ static bool _ui_freq_check_limits(freq_t freq)
     const hwInfo_t* hwinfo = platform_getHwInfo();
     if(hwinfo->vhf_band)
     {
-        // hwInfo_t frequencies are in MHz
-        if(freq >= (hwinfo->vhf_minFreq * 1000000) &&
-           freq <= (hwinfo->vhf_maxFreq * 1000000))
+        // hwInfo_t frequencies are in MHz; AM aviation RX opens 108-137 MHz
+        freq_t vhfLo = (state.channel.mode == OPMODE_AM)
+                           ? 108000000u
+                           : (hwinfo->vhf_minFreq * 1000000u);
+        if(freq >= vhfLo &&
+           freq <= (hwinfo->vhf_maxFreq * 1000000u))
         valid = true;
     }
     if(hwinfo->uhf_band)
@@ -3258,13 +3262,13 @@ static int32_t _ui_memoryChannelOfMode(int32_t from, int dir, uint8_t mode)
 }
 
 /* Last memory channel used in each mode, -1 for none yet */
-static int16_t memoryIndexOfMode[OPMODE_POCSAG + 1] = {
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
+static int16_t memoryIndexOfMode[OPMODE_WEATHER + 1] = {
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
 };
 
 /* Last VFO of each mode: red keeps to the mode it is in, both ways */
-static channel_t vfoOfMode[OPMODE_POCSAG + 1];
-static bool vfoOfModeSet[OPMODE_POCSAG + 1];
+static channel_t vfoOfMode[OPMODE_WEATHER + 1];
+static bool vfoOfModeSet[OPMODE_WEATHER + 1];
 
 /**
  * The VFO to go back to from memory mode: the last one of the memory
@@ -3273,7 +3277,7 @@ static bool vfoOfModeSet[OPMODE_POCSAG + 1];
 static void _ui_fsm_vfoOfMode(void)
 {
     uint8_t mode = state.channel.mode;
-    if((mode > OPMODE_POCSAG) || (state.vfo_channel.mode == mode))
+    if((mode > OPMODE_WEATHER) || (state.vfo_channel.mode == mode))
         return;
 
     if(vfoOfModeSet[mode])
@@ -3307,7 +3311,7 @@ static int _ui_fsm_enterMemory(bool *sync_rtx)
 {
     uint8_t mode = state.channel.mode;
     int32_t from = state.channel_index;
-    if((mode <= OPMODE_POCSAG) && (memoryIndexOfMode[mode] >= 0))
+    if((mode <= OPMODE_WEATHER) && (memoryIndexOfMode[mode] >= 0))
         from = memoryIndexOfMode[mode];
 
     int32_t idx = _ui_memoryChannelOfMode(from, 1, mode);
@@ -3328,7 +3332,7 @@ static int _ui_fsm_enterMemory(bool *sync_rtx)
  */
 static bool _ui_fsm_toModePlace(uint8_t from, uint8_t to, bool *sync_rtx)
 {
-    if((from > OPMODE_POCSAG) || (to > OPMODE_POCSAG))
+    if((from > OPMODE_WEATHER) || (to > OPMODE_WEATHER))
         return false;
 
     if(state.ui_screen == MAIN_MEM)
@@ -3507,6 +3511,48 @@ static bool _ui_fsm_toModePlace(uint8_t from, uint8_t to, bool *sync_rtx)
                 return true;
             }
 #endif
+            if(to == OPMODE_AM)
+            {
+                if(vfoOfModeSet[to])
+                {
+                    state.channel = vfoOfMode[to];
+                }
+                else
+                {
+                    state.channel.mode = OPMODE_AM;
+                    state.channel.bandwidth = BW_25;
+                    state.channel.rx_only = 1;
+                    state.channel.name[0] = '\0';
+                    if((state.channel.rx_frequency < 108000000u)
+                       || (state.channel.rx_frequency > 137000000u))
+                        state.channel.rx_frequency = 118000000u;
+                    state.channel.tx_frequency = state.channel.rx_frequency;
+                }
+                state.vfo_channel = state.channel;
+                state.ui_screen = MAIN_VFO;
+                *sync_rtx = true;
+                return true;
+            }
+            if(to == OPMODE_WEATHER)
+            {
+                if(vfoOfModeSet[to])
+                {
+                    state.channel = vfoOfMode[to];
+                }
+                else
+                {
+                    state.channel.mode = OPMODE_WEATHER;
+                    state.channel.bandwidth = BW_25;
+                    state.channel.rx_only = 1;
+                    state.channel.name[0] = '\0';
+                    state.channel.rx_frequency = 433920000u;
+                    state.channel.tx_frequency = 433920000u;
+                }
+                state.vfo_channel = state.channel;
+                state.ui_screen = MAIN_VFO;
+                *sync_rtx = true;
+                return true;
+            }
             return false;
         }
         state.channel = ch;
@@ -3649,6 +3695,7 @@ static bool _ui_scanModeOk(uint8_t mode)
         #ifdef CONFIG_POCSAG
         case OPMODE_POCSAG:
         #endif
+        case OPMODE_AM:
             return true;
         default:
             return false;
@@ -3767,7 +3814,8 @@ static void _ui_scanHopVfo(bool *sync_rtx)
 
     if(hw->vhf_band && (rx <= hw->vhf_maxFreq * 1000000u))
     {
-        lo = hw->vhf_minFreq * 1000000u;
+        lo = (state.channel.mode == OPMODE_AM) ? 108000000u
+                                               : (hw->vhf_minFreq * 1000000u);
         hi = hw->vhf_maxFreq * 1000000u;
     }
 
@@ -5860,6 +5908,8 @@ static const uint8_t uiModes[] = {
         #ifdef CONFIG_POCSAG
         OPMODE_POCSAG,
         #endif
+        OPMODE_AM,
+        OPMODE_WEATHER,
 };
 #define UI_MODE_COUNT (sizeof(uiModes) / sizeof(uiModes[0]))
 
@@ -10706,6 +10756,9 @@ void ui_updateFSM(bool *sync_rtx)
                             state.settings.batteryStyle =
                                 (state.settings.batteryStyle + 3) % 4;
                             break;
+                        case D_THEME:
+                            state.settings.uiTheme = !state.settings.uiTheme;
+                            break;
                         default:
                             state.ui_screen = SETTINGS_DISPLAY;
                     }
@@ -10742,6 +10795,9 @@ void ui_updateFSM(bool *sync_rtx)
                         case D_BATTERY:
                             state.settings.batteryStyle =
                                 (state.settings.batteryStyle + 1) % 4;
+                            break;
+                        case D_THEME:
+                            state.settings.uiTheme = !state.settings.uiTheme;
                             break;
                         default:
                             state.ui_screen = SETTINGS_DISPLAY;

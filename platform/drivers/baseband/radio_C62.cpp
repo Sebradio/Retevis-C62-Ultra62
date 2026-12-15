@@ -224,7 +224,8 @@ static bool flatMode(enum opmode mode)
     return (mode == OPMODE_M17) || (mode == OPMODE_TETRA)
         || (mode == OPMODE_DMR) || (mode == OPMODE_NXDN)
         || (mode == OPMODE_P25) || (mode == OPMODE_YSF)
-        || (mode == OPMODE_DSTAR) || (mode == OPMODE_POCSAG);
+        || (mode == OPMODE_DSTAR) || (mode == OPMODE_POCSAG)
+        || (mode == OPMODE_WEATHER);
 }
 
 /**
@@ -412,6 +413,8 @@ void radio_enableAfOutput()
 {
     if (flatMode(radioMode))
         BK4819_SetAF(&c62_bk4819, BK4819_AF_TYPE_BYPASS);
+    else if (radioMode == OPMODE_AM)
+        bk4819_set_modulation(&c62_bk4819, false);
     else
         bk4819_set_modulation(&c62_bk4819, true);
 }
@@ -497,7 +500,8 @@ void radio_enableTx()
     if (radioMode == OPMODE_DSTAR)
         return;
 #endif
-    if (radioMode == OPMODE_POCSAG)
+    if (radioMode == OPMODE_POCSAG || radioMode == OPMODE_AM
+        || radioMode == OPMODE_WEATHER)
         return;
 #ifdef CONFIG_APRS
     /* APRS transmits on amateur 2 m and 70 cm bands only (belt-and-suspenders

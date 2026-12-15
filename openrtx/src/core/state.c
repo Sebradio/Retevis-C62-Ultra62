@@ -39,7 +39,7 @@ __attribute__((weak)) bool platform_isCharging(void)
 }
 
 // Commonly used frequency steps, expressed in Hz
-const uint32_t freq_steps[] = { 1000,  5000,  6250,  10000, 12500,
+const uint32_t freq_steps[] = { 1000,  5000,  6250,  8333,  10000, 12500,
                                 15000, 20000, 25000, 50000, 100000 };
 const size_t n_freq_steps = sizeof(freq_steps) / sizeof(freq_steps[0]);
 
