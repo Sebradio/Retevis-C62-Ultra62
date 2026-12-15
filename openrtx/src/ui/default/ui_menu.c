@@ -299,32 +299,54 @@ static void _ui_drawMenuChrome(uint8_t selected, uint8_t scroll,
     }
 }
 
+static void _ui_drawMenuBg(void)
+{
+    bool kw = (last_state.settings.uiTheme != 0);
+    color_t bodyBg = kw ? (color_t){ 248, 174, 34, 255 }
+                        : (color_t){  20,  40, 68, 255 };
+    color_t ruleCol = kw ? (color_t){   0,   0,  0, 255 }
+                         : (color_t){  90, 185, 255, 255 };
+    point_t rule = { 0, layout.top_h };
+    gfx_drawRect(rule, CONFIG_SCREEN_WIDTH, 1, ruleCol, true);
+    point_t body = { 0, (uint16_t)(layout.top_h + 1) };
+    uint16_t bh = (CONFIG_SCREEN_HEIGHT > body.y)
+                      ? (uint16_t)(CONFIG_SCREEN_HEIGHT - body.y) : 1;
+    gfx_drawRect(body, CONFIG_SCREEN_WIDTH, bh, bodyBg, true);
+}
+
 void _ui_drawMenuList(uint8_t selected, int (*getCurrentEntry)(char *buf, uint8_t max_len, uint8_t index))
 {
+    _ui_drawMenuBg();
+    bool kw = (last_state.settings.uiTheme != 0);
+    color_t fgNorm = kw ? (color_t){   0,   0,  0, 255 } : color_white;
+    color_t selBg  = kw ? (color_t){   0,   0,  0, 255 }
+                        : (color_t){ 220, 238, 255, 255 };
+    color_t selFg  = kw ? (color_t){ 248, 174, 34, 255 } : color_black;
+
     point_t pos = layout.line1_pos;
     // Number of menu entries that fit in the screen height
     uint8_t entries_in_screen = (CONFIG_SCREEN_HEIGHT - 1 - pos.y) / layout.menu_h + 1;
     uint8_t total = _ui_probeMenuCount(getCurrentEntry);
     uint8_t scroll = _ui_listFirst(selected, entries_in_screen, total);
     char entry_buf[MAX_ENTRY_LEN] = "";
-    color_t text_color = color_white;
+    color_t text_color = fgNorm;
     for(int item=0, result=0; (result == 0) && (pos.y < CONFIG_SCREEN_HEIGHT); item++)
     {
         // Call function pointer to get current menu entry string
         result = (*getCurrentEntry)(entry_buf, sizeof(entry_buf), item+scroll);
         if(result != -1)
         {
-            text_color = color_white;
+            text_color = fgNorm;
             if(item + scroll == selected)
             {
-                text_color = color_black;
+                text_color = selFg;
                 // Draw rectangle under selected item, compensating for text height
                 point_t rect_pos = {0, pos.y - layout.menu_h + 3};
                 gfx_drawRect(rect_pos, CONFIG_SCREEN_WIDTH - ((total > entries_in_screen) ? 3 : 0),
-                             layout.menu_h, color_white, true);
+                             layout.menu_h, selBg, true);
                 announceMenuItemIfNeeded(entry_buf, NULL, false);
             }
-            gfx_print(pos, layout.menu_font, TEXT_ALIGN_LEFT, text_color, entry_buf);
+            gfx_print(pos, layout.menu_font, TEXT_ALIGN_LEFT, text_color, "%s", entry_buf);
             pos.y += layout.menu_h;
         }
     }
@@ -336,6 +358,14 @@ void _ui_drawMenuListValueMax(ui_state_t* ui_state, uint8_t selected,
                               int (*getCurrentEntry)(char *buf, uint8_t max_len, uint8_t index),
                               int (*getCurrentValue)(char *buf, uint8_t max_len, uint8_t index))
 {
+    _ui_drawMenuBg();
+    bool kw = (last_state.settings.uiTheme != 0);
+    color_t fgNorm = kw ? (color_t){   0,   0,  0, 255 } : color_white;
+    color_t selBg  = kw ? (color_t){   0,   0,  0, 255 }
+                        : (color_t){ 220, 238, 255, 255 };
+    color_t selFg  = kw ? (color_t){ 248, 174, 34, 255 } : color_black;
+    color_t editBd = kw ? (color_t){ 155,  10,  0, 255 } : yellow_fab413;
+
     point_t pos = layout.line1_pos;
     // Number of menu entries that fit in the screen height
     uint8_t entries_in_screen = (CONFIG_SCREEN_HEIGHT - 1 - pos.y) / layout.menu_h + 1;
@@ -344,8 +374,9 @@ void _ui_drawMenuListValueMax(ui_state_t* ui_state, uint8_t selected,
     uint8_t total = _ui_probeMenuCount(getCurrentEntry);
     uint8_t scroll = _ui_listFirst(selected, entries_in_screen, total);
     char entry_buf[MAX_ENTRY_LEN] = "";
+    char num_buf[MAX_ENTRY_LEN + 6] = "";
     char value_buf[MAX_ENTRY_LEN] = "";
-    color_t text_color = color_white;
+    color_t text_color = fgNorm;
     for(int item=0, result=0;
         (result == 0) && (pos.y < CONFIG_SCREEN_HEIGHT) && (item < entries_in_screen);
         item++)
@@ -356,35 +387,39 @@ void _ui_drawMenuListValueMax(ui_state_t* ui_state, uint8_t selected,
         result = (*getCurrentValue)(value_buf, sizeof(value_buf), item+scroll);
         if(result != -1)
         {
-            text_color = color_white;
+            text_color = fgNorm;
             if(item + scroll == selected)
             {
                 // Draw rectangle under selected item, compensating for text height
                 // If we are in edit mode, draw a hollow rectangle
-                text_color = color_black;
+                text_color = selFg;
                 bool full_rect = true;
+                color_t rect_col = selBg;
                 if(ui_state->edit_mode)
                 {
-                    text_color = color_white;
+                    text_color = fgNorm;
                     full_rect = false;
+                    rect_col = editBd;
                 }
                 point_t rect_pos = {0, pos.y - layout.menu_h + 3};
                 gfx_drawRect(rect_pos, CONFIG_SCREEN_WIDTH - ((total > entries_in_screen) ? 3 : 0),
-                             layout.menu_h, color_white, full_rect);
+                             layout.menu_h, rect_col, full_rect);
                 bool editModeChanged = priorEditMode != ui_state->edit_mode;
                 priorEditMode = ui_state->edit_mode;
-                // force the menu item to be spoken  when the edit mode changes.
-                // E.g. when pressing Enter on Display Brightness etc.
                 if (editModeChanged)
                     priorSelectedMenuName[0]='\0';
                 if (!ui_state->edit_mode || editModeChanged)
-                {// If in edit mode, only want to speak the char being entered,,
-            //not repeat the entire display.
+                {
                     announceMenuItemIfNeeded(entry_buf, value_buf,
                                              ui_state->edit_mode);
                 }
             }
-            _ui_printNameValue(pos, text_color, entry_buf, value_buf);
+            if (entry_buf[0] >= '0' && entry_buf[0] <= '9')
+                sniprintf(num_buf, sizeof(num_buf), "%s", entry_buf);
+            else
+                sniprintf(num_buf, sizeof(num_buf), "%u.%s",
+                          (unsigned)(item + scroll + 1), entry_buf);
+            _ui_printNameValue(pos, text_color, num_buf, value_buf);
             pos.y += layout.menu_h;
         }
     }
@@ -518,7 +553,7 @@ void _ui_drawModePick(ui_state_t *ui_state)
 int _ui_getSettingsEntryName(char *buf, uint8_t max_len, uint8_t index)
 {
     if(index >= settings_num) return -1;
-    sniprintf(buf, max_len, "%s",
+    sniprintf(buf, max_len, "%u. %s", (unsigned)(index + 1),
               settings_items[_ui_settingsItemAt(index,
                                                 last_state.channel.mode)]);
     return 0;
@@ -741,6 +776,10 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
         case R_SMETER:
             sniprintf(buf, max_len, "%s",
                       last_state.settings.smeterStyle ? "Aiguille" : "Bargraphe");
+            return 0;
+        case R_NOISE_GATE:
+            sniprintf(buf, max_len, "%s",
+                      last_state.settings.rxNoiseGate ? "On" : "Off");
             return 0;
         case R_DIG_RX_BOOST: {
             static const char *const bNames[3] = { "0 dB", "+3 dB", "+6 dB" };

@@ -249,6 +249,7 @@ static void pwmPushBit(uint8_t bit)
 static int32_t  amDc;
 static uint32_t amEnv;
 static uint32_t amFloor = 180;
+static uint32_t amPeak;
 static bool     amHigh;
 static uint32_t amPulseSamples;
 static uint32_t amGapSamples;
@@ -310,6 +311,10 @@ static void amProcessSample(int16_t s)
 
     /* Fast envelope (time constant ~8 samples = 166 us) */
     amEnv += (mag - amEnv) >> 3;
+    if (amEnv > amPeak)
+        amPeak = amEnv;
+    else if (amPeak > 0u)
+        amPeak -= (amPeak >> 12) + 1u;
 
     /* Adaptive noise floor tracks quiet baseline */
     if (amEnv < amFloor)
@@ -391,6 +396,14 @@ void weather_clear(void)
 uint32_t weather_pulses(void)
 {
     return pulseTotal;
+}
+
+void weather_getLevels(uint32_t *peak, uint32_t *floor)
+{
+    if (peak)
+        *peak = amPeak;
+    if (floor)
+        *floor = amFloor;
 }
 
 uint8_t weather_frameCount(void)

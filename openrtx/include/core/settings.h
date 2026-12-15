@@ -141,7 +141,7 @@ typedef struct
     uint8_t  saveModes;           // Calls saved, bit (1 << mode) for FM,
                                   // DMR, M17, NXDN (TETRA: tetraSaveCalls)
     uint8_t  batteryStyle  : 2,   // Top bar battery, enum batteryStyle
-             _unusedBars   : 1,   // Was the signal bars' switch (removed)
+             rxNoiseGate   : 1,   // 1 = BK4819 RX AF noise gate (REG_28<8>)
              scanAllModes  : 1,   // Memory scan: FM, M17, DMR and NXDN
                                   // channels, not just the mode in use
              txTimeout     : 2,   // TX TOT: 0=180s, 1=60s, 2=120s, 3=Off

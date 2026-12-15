@@ -308,6 +308,7 @@ enum settingsRadioItems
 #endif
     R_ZONE,
     R_SMETER,
+    R_NOISE_GATE,
     R_DIG_RX_BOOST,
     R_DIG_MIC_GAIN,
     R_STARTUP_SND,

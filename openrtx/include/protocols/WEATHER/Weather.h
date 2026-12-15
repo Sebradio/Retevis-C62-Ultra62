@@ -53,6 +53,7 @@ uint8_t weather_count(void);
 bool weather_get(uint8_t index, struct weatherReading *out);
 void weather_clear(void);
 uint32_t weather_pulses(void);
+void weather_getLevels(uint32_t *peak, uint32_t *floor);
 uint8_t weather_frameCount(void);
 bool weather_getFrame(uint8_t index, struct weatherFrame *out);
 void weather_clearFrames(void);

@@ -4536,8 +4536,18 @@ void _ui_drawWeatherMain(ui_state_t *ui_state, bool memory)
     if (cnt == 0u) {
         point_t big, small;
         _ui_mdLines(&big, &small);
-        _ui_mdBigLine(big, FONT_SIZE_12PT, 0, NULL, mdMuted,
+        uint32_t pk = 0, fl = 0;
+        weather_getLevels(&pk, &fl);
+        char diag[36];
+        snprintf(diag, sizeof(diag), "Pic:%lu Sol:%lu %lddBm",
+                 (unsigned long)pk, (unsigned long)fl, (long)last_state.rssi);
+        point_t namePos = { big.x, (uint16_t)(big.y - 7) };
+        _ui_mdBigLine(namePos, FONT_SIZE_12PT, 0, NULL, mdMuted,
                       "Ecoute 433 MHz", mdMuted);
+        point_t dPos = { (uint16_t)(CONFIG_SCREEN_WIDTH / 2),
+                         (uint16_t)(big.y + 1) };
+        gfx_print(dPos, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, _ui_mdInk(mdGroup),
+                  "%s", diag);
         char st[36];
         snprintf(st, sizeof(st), "0:Hist(%u) #:Eff RX:%lu",
                  (unsigned)fcnt, (unsigned long)weather_pulses());

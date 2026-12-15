@@ -328,6 +328,7 @@ const char *settings_radio_items[] =
 #endif
     "Zone",
     "S-metre",
+    "Noise gate",
     "Dig RX boost",
     "Dig mic gain",
     "Startup snd",
@@ -3005,6 +3006,9 @@ static void _ui_changeRadioSetting(uint8_t item, int step)
         }
         case R_SMETER:
             state.settings.smeterStyle = !state.settings.smeterStyle;
+            break;
+        case R_NOISE_GATE:
+            state.settings.rxNoiseGate = !state.settings.rxNoiseGate;
             break;
         case R_DIG_RX_BOOST:
             state.settings.digRxBoost =
@@ -11102,7 +11106,7 @@ void ui_updateFSM(bool *sync_rtx)
                     _ui_menuDown(_ui_radioRows(state.ui_screen));
                 else if(msg.keys & KEY_ENTER) {
                     if((item == R_STARTUP_SND) || (item == R_KEY_BEEP)
-                       || (item == R_SMETER)
+                       || (item == R_SMETER) || (item == R_NOISE_GATE)
 #ifdef CONFIG_SCAN
                        || (item == R_SCAN_MODES)
                        || (item == R_SCAN_HOLD)
