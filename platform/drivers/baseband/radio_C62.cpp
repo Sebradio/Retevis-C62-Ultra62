@@ -224,8 +224,7 @@ static bool flatMode(enum opmode mode)
     return (mode == OPMODE_M17) || (mode == OPMODE_TETRA)
         || (mode == OPMODE_DMR) || (mode == OPMODE_NXDN)
         || (mode == OPMODE_P25) || (mode == OPMODE_YSF)
-        || (mode == OPMODE_DSTAR) || (mode == OPMODE_POCSAG)
-        || (mode == OPMODE_WEATHER);
+        || (mode == OPMODE_DSTAR) || (mode == OPMODE_POCSAG);
 }
 
 /**
@@ -434,13 +433,24 @@ static bool     amActive;
 static bool     amSaved;
 static uint16_t amSavedR13;
 static uint16_t amSavedR4A;
+static uint16_t amSavedR7E;
 static uint8_t  amAgcIdx = ARRAY_SIZE(amAgcTable) - 1;
+
+static void restoreAmFields()
+{
+    if (!amActive)
+        return;
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, amSavedR7E);
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_4A, amSavedR4A);
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_13, amSavedR13);
+    amActive = false;
+}
 
 void radio_enableAfOutput()
 {
     if (flatMode(radioMode))
         BK4819_SetAF(&c62_bk4819, BK4819_AF_TYPE_BYPASS);
-    else if (radioMode == OPMODE_AM)
+    else if (radioMode == OPMODE_AM || radioMode == OPMODE_WEATHER)
         BK4819_writeReg(&c62_bk4819, BK4819_REG_47, 0x6740u);
     else
         bk4819_set_modulation(&c62_bk4819, true);
@@ -472,37 +482,43 @@ void radio_enableRx()
     bk4819_set_freq(&c62_bk4819, config->rxFrequency + rxOffset);
 
     if (flatMode(radioMode)) {
-        if (amActive) {
-            BK4819_writeReg(&c62_bk4819, BK4819_REG_4A, amSavedR4A);
-            BK4819_writeReg(&c62_bk4819, BK4819_REG_13, amSavedR13);
-            amActive = false;
-        }
+        restoreAmFields();
         applyM17Fields(false);
     } else {
         if (flatFieldsApplied)
             restoreFmFields();
         uint16_t r2b = BK4819_readReg(&c62_bk4819, BK4819_REG_2B);
-        BK4819_writeReg(&c62_bk4819, BK4819_REG_2B, r2b & ~0x0707u);
-        BK4819_writeReg(&c62_bk4819, BK4819_REG_48, 0xB3C1u);
-        if (radioMode == OPMODE_AM) {
+        if (radioMode == OPMODE_AM || radioMode == OPMODE_WEATHER) {
             if (!amSaved) {
                 amSavedR13 = BK4819_readReg(&c62_bk4819, BK4819_REG_13);
                 amSavedR4A = BK4819_readReg(&c62_bk4819, BK4819_REG_4A);
+                amSavedR7E = BK4819_readReg(&c62_bk4819, BK4819_REG_7E);
                 amSaved = true;
             }
             amActive = true;
             amAgcIdx = ARRAY_SIZE(amAgcTable) - 1;
+            /* Lock BK4819 AGC to index 3 (REG_13): bit15=1, bits14:12=3 -> 0xB000 */
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_7E,
+                            (amSavedR7E & ~0xF000u) | 0xB000u);
             BK4819_writeReg(&c62_bk4819, BK4819_REG_4A, 0x5450u);
             BK4819_writeReg(&c62_bk4819, BK4819_REG_13,
                             amAgcTable[amAgcIdx].word);
-            bk4819_SetFilterBandwidth(&c62_bk4819, config->bandwidth);
+            if (radioMode == OPMODE_WEATHER) {
+                /* 433 MHz OOK/ASK: widest RF filter + flat AF envelope */
+                BK4819_writeReg(&c62_bk4819, BK4819_REG_2B, r2b | 0x0707u);
+                BK4819_writeReg(&c62_bk4819, BK4819_REG_43, 0x7E28u);
+                BK4819_writeReg(&c62_bk4819, BK4819_REG_48, 0xB3E0u);
+            } else {
+                /* AM aviation: clean voice filter + narrow bandwidth */
+                BK4819_writeReg(&c62_bk4819, BK4819_REG_2B, r2b & ~0x0707u);
+                BK4819_writeReg(&c62_bk4819, BK4819_REG_48, 0xB3C1u);
+                bk4819_SetFilterBandwidth(&c62_bk4819, config->bandwidth);
+            }
             BK4819_writeReg(&c62_bk4819, BK4819_REG_51, 0);
         } else {
-            if (amActive) {
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_4A, amSavedR4A);
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_13, amSavedR13);
-                amActive = false;
-            }
+            restoreAmFields();
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_2B, r2b & ~0x0707u);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_48, 0xB3C1u);
             bk4819_SetFilterBandwidth(&c62_bk4819, config->bandwidth);
             if (config->rxToneEn)
                 setTone(config->rxTone, false);

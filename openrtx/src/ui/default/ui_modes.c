@@ -94,26 +94,15 @@ static const color_t mdFair = { 250, 200, 40, 255 };
 static const color_t mdPoor = { 240, 60, 50, 255 };
 
 /** Map text/badge colours onto Kenwood TS-2000 yellow LCD ink when active */
+/** Map text/badge colours onto Kenwood TS-2000 amber-orange LCD pure black ink */
 static color_t _ui_mdInk(color_t c)
 {
     if (last_state.settings.uiTheme == 0)
         return c;
-    if (c.r == color_white.r && c.g == color_white.g && c.b == color_white.b)
-        return (color_t){ 0, 0, 0, 255 };
-    if (c.r == mdMuted.r && c.g == mdMuted.g && c.b == mdMuted.b)
-        return (color_t){ 28, 22, 4, 255 };
-    if ((c.r == mdVoice.r && c.g == mdVoice.g)
-        || (c.r == mdGood.r && c.g == mdGood.g)
-        || (c.r == mdPlace.r && c.g == mdPlace.g))
-        return (color_t){ 0, 72, 15, 255 };
-    if (c.r == mdGroup.r && c.g == mdGroup.g)
-        return (color_t){ 10, 25, 80, 255 };
     if (c.r == mdTx.r && c.g == mdTx.g)
-        return (color_t){ 160, 10, 10, 255 };
-    if ((c.r == yellow_fab413.r && c.g == yellow_fab413.g)
-        || (c.r == mdTalk.r && c.g == mdTalk.g)
-        || (c.r == mdWarn.r && c.g == mdWarn.g))
-        return (color_t){ 100, 38, 0, 255 };
+        return (color_t){ 155, 10, 0, 255 };
+    if (c.r == mdMuted.r && c.g == mdMuted.g && c.b == mdMuted.b)
+        return (color_t){ 24, 14, 0, 255 };
     return (color_t){ 0, 0, 0, 255 };
 }
 
@@ -324,7 +313,7 @@ static void _ui_mdDrawGradSigBar(point_t pos, uint16_t width, uint16_t height,
     unsigned segs = (max > 0) ? max : 11u;
 
     bool kw = (last_state.settings.uiTheme != 0);
-    color_t trackCol = kw ? (color_t){ 196, 152, 28, 255 } : mdTrack;
+    color_t trackCol = kw ? (color_t){ 204, 130, 14, 255 } : mdTrack;
     color_t lblCol   = _ui_mdInk(mdMuted);
     gfx_print(text, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, lblCol, "SIG");
     if (value > segs)
@@ -337,8 +326,8 @@ static void _ui_mdDrawGradSigBar(point_t pos, uint16_t width, uint16_t height,
         color_t c = trackCol;
         if (i < value) {
             if (kw) {
-                c = (i >= 9u) ? (color_t){ 170, 20, 15, 255 }
-                              : (color_t){ 18, 20, 22, 255 };
+                c = (i >= 9u) ? (color_t){ 155, 10, 0, 255 }
+                              : (color_t){   0,  0, 0, 255 };
             } else {
                 c = (i < 4u) ? colLow
                   : (i < 8u) ? colMid
@@ -351,7 +340,7 @@ static void _ui_mdDrawGradSigBar(point_t pos, uint16_t width, uint16_t height,
         if ((i % 2u == 0u) || (i == segs - 1u)) {
             point_t t0 = { x0, (uint16_t)(bar.y + height) };
             point_t t1 = { x0, (uint16_t)(bar.y + height + 1u) };
-            gfx_drawLine(t0, t1, lblCol);
+            gfx_drawLine(t0, t1, kw ? (color_t){ 0, 0, 0, 255 } : lblCol);
         }
     }
 }
@@ -361,13 +350,13 @@ void ui_drawVintageSmeter(point_t pos, uint16_t width, uint16_t height,
                           bool tx)
 {
     bool kw = (last_state.settings.uiTheme != 0);
-    color_t dialBg     = kw ? (color_t){ 248, 208,  60, 255 }
+    color_t dialBg     = kw ? (color_t){ 248, 174,  34, 255 }
                             : (color_t){  18,  22,  30, 255 };
     color_t dialBorder = kw ? (color_t){   0,   0,   0, 255 }
                             : (color_t){ 195, 170, 110, 255 };
-    color_t arcNorm    = kw ? (color_t){  15,  18,  20, 255 }
+    color_t arcNorm    = kw ? (color_t){   0,   0,   0, 255 }
                             : (color_t){  74, 222, 128, 255 };
-    color_t arcOver    = kw ? (color_t){ 200,  15,  15, 255 }
+    color_t arcOver    = kw ? (color_t){ 155,  10,   0, 255 }
                             : (color_t){ 255,  55,  55, 255 };
     color_t needleCol  = (slevel >= 9u)
                              ? arcOver
@@ -485,7 +474,7 @@ void ui_drawPocsagSmeter(point_t pos, uint16_t width, uint16_t height,
     point_t sp = { pos.x, (uint16_t)(bp.y + barH - 1u) };
     point_t clr = { pos.x, bp.y };
     gfx_drawRect(clr, (uint16_t)(label - 1u), (uint16_t)(barH + 1u),
-                 kw ? (color_t){ 240, 195, 45, 255 }
+                 kw ? (color_t){ 242, 162, 22, 255 }
                     : (color_t){ 11, 36, 68, 255 }, true);
     if (slevel <= 9u)
         gfx_print(sp, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, sc, "S%u", slevel);
@@ -510,7 +499,7 @@ static void _ui_mdBar(point_t pos, uint16_t width, uint16_t height,
     gfx_print(text, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, _ui_mdInk(mdMuted), "%s",
               label);
     gfx_drawRect(bar, barWidth, height,
-                 kw ? (color_t){ 196, 152, 28, 255 } : mdTrack, true);
+                 kw ? (color_t){ 204, 130, 14, 255 } : mdTrack, true);
     if (value > max)
         value = max;
     if (value != 0)
@@ -706,7 +695,7 @@ static void _ui_mdDrawMemTitle(point_t big, color_t color,
                                const char *name, const char *freq)
 {
     color_t memFreqCol = (last_state.settings.uiTheme != 0)
-                             ? (color_t){ 15, 35, 85, 255 }
+                             ? (color_t){ 18, 10, 0, 255 }
                              : (color_t){ 110, 210, 255, 255 };
     point_t namePos = { big.x, (uint16_t)(big.y - 7) };
     _ui_mdBigLine(namePos, FONT_SIZE_12PT, 0, NULL, color, name, color);
@@ -4388,18 +4377,18 @@ void _ui_drawPocsagMain(ui_state_t *ui_state, bool memory)
         snprintf(line, sizeof(line), "POCSAG %u%s  [%u]",
                  (unsigned)ps.activeBaud, ps.inverted ? " INV" : "",
                  (unsigned)cnt);
-        gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdGood, "%s", line);
+        gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, _ui_mdInk(mdGood), "%s", line);
     } else {
         snprintf(line, sizeof(line), "POCSAG [%s]  [%u]",
                  bMode, (unsigned)cnt);
-        gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdGroup, "%s", line);
+        gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, _ui_mdInk(mdGroup), "%s", line);
     }
 
     if (pocsag_getMessage(0, &msg)) {
         char funcCh = (char)('A' + (msg.func & 3U));
         snprintf(line, sizeof(line), "RIC %lu (%c) %ub",
                  (unsigned long)msg.ric, funcCh, (unsigned)msg.baud);
-        gfx_print(l2, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdTalk, "%s", line);
+        gfx_print(l2, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, _ui_mdInk(mdTalk), "%s", line);
 
         /* Print up to 2 lines of the latest message permanently */
         size_t len = strlen(msg.text);
@@ -4408,23 +4397,24 @@ void _ui_drawPocsagMain(ui_state_t *ui_state, bool memory)
         gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, "%s", row1);
         if (len > 25) {
             snprintf(row2, sizeof(row2), "%.25s", msg.text + 25);
-            gfx_print(l4, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, "%s",
-                      row2);
+            gfx_print(l4, FONT_SIZE_6PT, TEXT_ALIGN_CENTER,
+                      _ui_mdInk(color_white), "%s", row2);
         } else {
-            gfx_print(l4, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, mdMuted,
-                      "0:Liste (%u)  *:Baud  #:Eff", (unsigned)cnt);
+            gfx_print(l4, FONT_SIZE_5PT, TEXT_ALIGN_CENTER,
+                      _ui_mdInk(mdMuted), "0:Liste (%u)  *:Baud  #:Eff",
+                      (unsigned)cnt);
         }
     } else {
         _ui_mdFreq(freq, sizeof(freq), state.channel.rx_frequency);
         if (memory && state.channel.name[0] != '\0')
-            gfx_print(l2, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white, "%s",
-                      state.channel.name);
+            gfx_print(l2, FONT_SIZE_8PT, TEXT_ALIGN_CENTER,
+                      _ui_mdInk(color_white), "%s", state.channel.name);
         else
-            gfx_print(l2, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
-                      "%s MHz", freq);
-        gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, mdMuted,
+            gfx_print(l2, FONT_SIZE_8PT, TEXT_ALIGN_CENTER,
+                      _ui_mdInk(color_white), "%s MHz", freq);
+        gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, _ui_mdInk(mdMuted),
                   ps.synced ? "Sync OK - Waiting..." : "Listening 512/1200/2400");
-        gfx_print(l4, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, mdMuted,
+        gfx_print(l4, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, _ui_mdInk(mdMuted),
                   "*:Baud  #:Clear");
     }
 
@@ -4547,11 +4537,9 @@ void _ui_drawWeatherMain(ui_state_t *ui_state, bool memory)
         point_t big, small;
         _ui_mdLines(&big, &small);
         _ui_mdBigLine(big, FONT_SIZE_12PT, 0, NULL, mdMuted,
-                      (last_state.channel.rx_frequency > 600000000u)
-                          ? "Ecoute 868 MHz" : "Ecoute 433 MHz",
-                      mdMuted);
+                      "Ecoute 433 MHz", mdMuted);
         char st[36];
-        snprintf(st, sizeof(st), "0:Hist(%u) #:Bande RX:%lu",
+        snprintf(st, sizeof(st), "0:Hist(%u) #:Eff RX:%lu",
                  (unsigned)fcnt, (unsigned long)weather_pulses());
         _ui_mdSmallLine(small, mdMuted, st);
     } else {
@@ -4565,7 +4553,10 @@ void _ui_drawWeatherMain(ui_state_t *ui_state, bool memory)
                 break;
             const char *pname = (r.proto == WEATHER_PROTO_LACROSSE) ? "LAC"
                               : (r.proto == WEATHER_PROTO_NEXUS)    ? "NEX"
-                                                                    : "PRL";
+                              : (r.proto == WEATHER_PROTO_PROLOGUE) ? "PRL"
+                              : (r.proto == WEATHER_PROTO_TX141)    ? "TX1"
+                              : (r.proto == WEATHER_PROTO_ACURITE)  ? "ACU"
+                                                                    : "WH1";
             int16_t tWhole = r.tempCx10 / 10;
             int16_t tDec   = (r.tempCx10 < 0 ? -r.tempCx10 : r.tempCx10) % 10;
             char humStr[8];

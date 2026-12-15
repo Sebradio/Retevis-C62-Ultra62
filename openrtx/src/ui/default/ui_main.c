@@ -86,7 +86,11 @@ static bool tetraAlarmScreen;
 
 static color_t _ui_tetraColor(color_t c)
 {
-    return tetraAlarmScreen ? color_white : c;
+    if (tetraAlarmScreen)
+        return color_white;
+    if (last_state.settings.uiTheme != 0)
+        return (color_t){ 0, 0, 0, 255 };
+    return c;
 }
 
 /**
@@ -2201,13 +2205,16 @@ static void _ui_drawTetraBar(point_t pos, uint16_t width, uint16_t height,
 {
     static const color_t track = { 45, 45, 45, 255 };
     static const color_t alarmTrack = { 120, 0, 0, 255 };
+    static const color_t kwTrack = { 204, 130, 14, 255 };
     point_t text = { pos.x, (uint16_t)(pos.y + height) };
     point_t bar = { (uint16_t)(pos.x + labelWidth), pos.y };
     uint16_t barWidth = width - labelWidth;
 
     gfx_print(text, FONT_SIZE_5PT, TEXT_ALIGN_LEFT,
               _ui_tetraColor(tetraMuted), "%s", label);
-    gfx_drawRect(bar, barWidth, height, tetraAlarmScreen ? alarmTrack : track,
+    gfx_drawRect(bar, barWidth, height,
+                 tetraAlarmScreen ? alarmTrack
+                 : (last_state.settings.uiTheme != 0 ? kwTrack : track),
                  true);
     if (value > max)
         value = max;
@@ -2396,20 +2403,24 @@ static const color_t topLow = { 240, 60, 50, 255 };
  */
 static uint16_t _ui_drawTopBatteryIcon(uint16_t right, uint8_t charge)
 {
+    bool kw = (last_state.settings.uiTheme != 0);
+    const color_t chgCol = kw ? (color_t){ 0, 0, 0, 255 }
+                              : (color_t){ 60, 230, 180, 255 };
+    const color_t fg     = kw ? (color_t){ 0, 0, 0, 255 } : color_white;
+    const color_t lowCol = kw ? (color_t){ 155, 10, 0, 255 } : topLow;
     const uint16_t w = 20, h = 10, tipW = 2, tipH = 4;
-    const color_t chgCol = { 60, 230, 180, 255 };
     if (charge > 100)
         charge = 100;
     point_t body = { (uint16_t)(right - tipW - w),
                      (uint16_t)((layout.top_h - h) / 2) };
     color_t fill = last_state.charging ? chgCol
-                 : (charge < 20)       ? topLow
-                                       : color_white;
+                 : (charge < 20)       ? lowCol
+                                       : fg;
 
-    gfx_drawRect(body, w, h, color_white, false);
+    gfx_drawRect(body, w, h, fg, false);
     point_t tip = { (uint16_t)(body.x + w),
                     (uint16_t)(body.y + (h - tipH) / 2) };
-    gfx_drawRect(tip, tipW, tipH, color_white, true);
+    gfx_drawRect(tip, tipW, tipH, fg, true);
     uint16_t fw = (uint16_t)(((w - 4) * charge + 50) / 100);
     if (charge > 0 && fw == 0)
         fw = 1;
@@ -2425,7 +2436,11 @@ static uint16_t _ui_drawTopBatteryIcon(uint16_t right, uint8_t charge)
  */
 static uint16_t _ui_drawTopPercent(uint16_t right, uint8_t charge)
 {
-    const color_t chgCol = { 60, 230, 180, 255 };
+    bool kw = (last_state.settings.uiTheme != 0);
+    const color_t chgCol = kw ? (color_t){ 0, 0, 0, 255 }
+                              : (color_t){ 60, 230, 180, 255 };
+    const color_t fg     = kw ? (color_t){ 0, 0, 0, 255 } : color_white;
+    const color_t lowCol = kw ? (color_t){ 155, 10, 0, 255 } : topLow;
     char text[6];
     if (last_state.charging)
         snprintf(text, sizeof(text), "CHG");
@@ -2434,8 +2449,8 @@ static uint16_t _ui_drawTopPercent(uint16_t right, uint8_t charge)
     uint16_t w = gfx_getTextWidth(FONT_SIZE_6PT, text);
     point_t p = { (uint16_t)(right - w), (uint16_t)(layout.top_pos.y - 2) };
     color_t col = last_state.charging ? chgCol
-                : (charge < 20)       ? topLow
-                                      : color_white;
+                : (charge < 20)       ? lowCol
+                                      : fg;
     gfx_print(p, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, col, "%s", text);
     return p.x;
 }
@@ -2456,9 +2471,9 @@ void _ui_drawMainTop(ui_state_t * ui_state)
     static const color_t idBorder = { 40, 84, 132, 255 };
     static const color_t idIce    = { 79, 168, 255, 255 };
     static const color_t idZone   = { 128, 208, 255, 255 };
-    static const color_t kwBg     = { 240, 195, 45, 255 };
-    static const color_t kwCard   = { 248, 208, 60, 255 };
-    static const color_t kwSub    = { 222, 178, 36, 255 };
+    static const color_t kwBg     = { 242, 162, 22, 255 };
+    static const color_t kwCard   = { 248, 174, 34, 255 };
+    static const color_t kwSub    = { 226, 148, 18, 255 };
     static const color_t kwInk    = {   0,   0,  0, 255 };
 
     color_t cCard   = kw ? kwCard : idCard;
@@ -2532,7 +2547,8 @@ void _ui_drawMainTop(ui_state_t * ui_state)
             zn = zones_getName((uint8_t)(z - 1U));
         if (zn != NULL) {
             point_t zp = { topFreeLeft, layout.top_pos.y };
-            gfx_print(zp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, idZone, "Z:%.5s", zn);
+            gfx_print(zp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT,
+                      kw ? kwInk : idZone, "Z:%.5s", zn);
             topFreeLeft += 38;
         }
     }
@@ -2540,7 +2556,7 @@ void _ui_drawMainTop(ui_state_t * ui_state)
     if (ui_state->input_locked == true) {
         point_t p = { topFreeLeft, layout.top_pos.y };
         gfx_drawSymbol(p, layout.top_symbol_size, TEXT_ALIGN_LEFT,
-                       color_white, SYMBOL_LOCK);
+                       kw ? kwInk : color_white, SYMBOL_LOCK);
         topFreeLeft += 12;
     }
 #ifdef CONFIG_TORCH
@@ -2603,7 +2619,7 @@ void _ui_drawMainTop(ui_state_t * ui_state)
             point_t vpill = { right, 2 };
             color_t vbg = kw ? (color_t){ 0, 0, 0, 255 }
                              : (color_t){ 40, 84, 132, 255 };
-            color_t vfg = kw ? (color_t){ 240, 195, 45, 255 } : color_white;
+            color_t vfg = kw ? (color_t){ 248, 174, 34, 255 } : color_white;
             gfx_drawRect(vpill, vw, (uint16_t)(layout.top_h - 4), vbg, true);
             point_t vt = { (uint16_t)(right + 2), layout.top_pos.y };
             gfx_print(vt, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, vfg, "%s", vmTag);
@@ -3015,7 +3031,7 @@ void _ui_drawMainBottom()
     bool kw = (last_state.settings.uiTheme != 0);
     static const color_t idNavy = { 11, 36, 68, 255 };
     static const color_t idIce  = { 79, 168, 255, 255 };
-    static const color_t kwBg   = { 240, 195, 45, 255 };
+    static const color_t kwBg   = { 242, 162, 22, 255 };
     static const color_t kwInk  = {   0,   0,  0, 255 };
     point_t footBg = { 0, (uint16_t)(meter_pos.y - 2) };
     gfx_drawRect(footBg, CONFIG_SCREEN_WIDTH,
@@ -3166,7 +3182,7 @@ void _ui_drawMainVFO(ui_state_t* ui_state)
 {
     gfx_clearScreen();
     if (last_state.settings.uiTheme != 0) {
-        static const color_t kwBg = { 240, 195, 45, 255 };
+        static const color_t kwBg = { 242, 162, 22, 255 };
         point_t o = { 0, 0 };
         gfx_drawRect(o, CONFIG_SCREEN_WIDTH, CONFIG_SCREEN_HEIGHT, kwBg, true);
     }
@@ -3270,7 +3286,7 @@ void _ui_drawMainMEM(ui_state_t* ui_state)
 {
     gfx_clearScreen();
     if (last_state.settings.uiTheme != 0) {
-        static const color_t kwBg = { 240, 195, 45, 255 };
+        static const color_t kwBg = { 242, 162, 22, 255 };
         point_t o = { 0, 0 };
         gfx_drawRect(o, CONFIG_SCREEN_WIDTH, CONFIG_SCREEN_HEIGHT, kwBg, true);
     }

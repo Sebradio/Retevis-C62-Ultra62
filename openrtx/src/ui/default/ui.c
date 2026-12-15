@@ -1105,9 +1105,6 @@ static bool _ui_freq_check_limits(freq_t freq)
            freq <= (hwinfo->uhf_maxFreq * 1000000))
         valid = true;
     }
-    if((state.channel.mode == OPMODE_WEATHER)
-       && (freq >= 868000000u) && (freq <= 870000000u))
-        valid = true;
     return valid;
 }
 
@@ -2512,18 +2509,17 @@ static bool _ui_weatherKeys(kbd_msg_t msg, bool *sync_rtx)
             state.ui_screen = WEATHER_LIST;
             return true;
         }
-        if (pk == KEY_STAR || pk == KEY_HASH) {
-            if (state.channel.rx_frequency < 600000000u) {
-                state.channel.rx_frequency = 868300000u;
-                state.channel.tx_frequency = 868300000u;
-                ui_toast("868.300 MHz", 1000, UI_TOAST_INFO);
-            } else {
-                state.channel.rx_frequency = 433920000u;
-                state.channel.tx_frequency = 433920000u;
-                ui_toast("433.920 MHz", 1000, UI_TOAST_INFO);
-            }
+        if (pk == KEY_HASH) {
+            weather_clearFrames();
+            ui_toast("Trames effacees", 1000, UI_TOAST_INFO);
+            return true;
+        }
+        if (pk == KEY_STAR) {
+            state.channel.rx_frequency = 433920000u;
+            state.channel.tx_frequency = 433920000u;
             state.vfo_channel = state.channel;
             *sync_rtx = true;
+            ui_toast("433.920 MHz", 1000, UI_TOAST_INFO);
             return true;
         }
     }

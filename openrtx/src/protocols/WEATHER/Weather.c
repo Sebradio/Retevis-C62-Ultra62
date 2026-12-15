@@ -17,6 +17,20 @@ static struct weatherFrame frames[WEATHER_MAX_FRAMES];
 static uint8_t frameNext;
 static uint8_t frameCount;
 
+static const char *protoName(uint8_t proto)
+{
+    switch (proto) {
+        case WEATHER_PROTO_LACROSSE: return "LAC";
+        case WEATHER_PROTO_NEXUS:    return "NEX";
+        case WEATHER_PROTO_PROLOGUE: return "PRL";
+        case WEATHER_PROTO_TX141:    return "TX141";
+        case WEATHER_PROTO_ACURITE:  return "ACU";
+        case WEATHER_PROTO_WH1080:   return "WH10";
+        case WEATHER_PROTO_RAW_PWM:  return "PWM";
+        default:                     return "OOK";
+    }
+}
+
 static void pushFrameLocked(uint8_t proto, uint8_t bits, long long now,
                             const char *head, const char *body)
 {
@@ -35,8 +49,7 @@ static void logRawFrame(uint8_t proto, uint8_t bits, uint64_t data)
 {
     long long now = getTick();
     char head[24], body[28];
-    snprintf(head, sizeof(head), "%s %ub",
-             (proto == WEATHER_PROTO_RAW_FSK) ? "FSK" : "OOK", (unsigned)bits);
+    snprintf(head, sizeof(head), "%s %ub", protoName(proto), (unsigned)bits);
     snprintf(body, sizeof(body), "%04lX%08lX",
              (unsigned long)((data >> 32) & 0xFFFFu),
              (unsigned long)(data & 0xFFFFFFFFu));
@@ -84,13 +97,11 @@ static void storeReading(uint8_t proto, uint8_t id, uint8_t ch,
     if (readings[slot].count < 65535u)
         readings[slot].count++;
 
-    const char *pn = (proto == WEATHER_PROTO_LACROSSE) ? "LAC"
-                   : (proto == WEATHER_PROTO_NEXUS)    ? "NEX" : "PRL";
     int16_t tw = tempCx10 / 10;
     int16_t td = (tempCx10 < 0 ? -tempCx10 : tempCx10) % 10;
     char head[24], body[28];
-    snprintf(head, sizeof(head), "%s #%02X C%u", pn, (unsigned)id,
-             (unsigned)ch);
+    snprintf(head, sizeof(head), "%s #%02X C%u", protoName(proto),
+             (unsigned)id, (unsigned)ch);
     if (hum <= 100u)
         snprintf(body, sizeof(body), "%d.%dC  %u%%  %s", (int)tw, (int)td,
                  (unsigned)hum, battOk ? "OK" : "LO");
@@ -101,111 +112,17 @@ static void storeReading(uint8_t proto, uint8_t id, uint8_t ch,
     pthread_mutex_unlock(&wMutex);
 }
 
-/* ── FSK LaCrosse TX29/TX35 IT+ (17.241 kbps @ 48 kHz ≈ 2.784 samples/bit) ─ */
+/* ── PPM decoders (Nexus / Rubicson / TFA 30.3209 / Prologue) ────────────── */
 
-static uint8_t crc8_lacrosse(const uint8_t *data, size_t len)
+static uint64_t ppmBits;
+static uint8_t  ppmCount;
+
+static void ppmDecodeFrame(uint64_t bits, uint8_t count)
 {
-    uint8_t crc = 0;
-    for (size_t i = 0; i < len; i++) {
-        crc ^= data[i];
-        for (uint8_t b = 0; b < 8; b++)
-            crc = (crc & 0x80u) ? (uint8_t)((crc << 1) ^ 0x31u)
-                                : (uint8_t)(crc << 1);
-    }
-    return crc;
-}
-
-static uint32_t fskShift;
-static uint8_t  fskBytes[5];
-static uint8_t  fskBitPos;
-static uint8_t  fskBytePos;
-static bool     fskSynced;
-static int32_t  fskDc;
-static int8_t   fskLastBit;
-static uint32_t fskRunLen;
-
-static void fskFeedBit(uint8_t bit)
-{
-    if (!fskSynced) {
-        fskShift = (fskShift << 1) | (bit & 1u);
-        if ((fskShift & 0x00FFFFFFu) == 0x00AA2DD4u) {
-            fskSynced  = true;
-            fskBitPos  = 0;
-            fskBytePos = 0;
-            memset(fskBytes, 0, sizeof(fskBytes));
-        }
-        return;
-    }
-
-    fskBytes[fskBytePos] = (uint8_t)((fskBytes[fskBytePos] << 1) | (bit & 1u));
-    if (++fskBitPos >= 8u) {
-        fskBitPos = 0;
-        if (++fskBytePos >= 5u) {
-            fskSynced = false;
-            if ((fskBytes[0] >> 4) == 0x09u
-                && crc8_lacrosse(fskBytes, 4) == fskBytes[4]) {
-                uint8_t id = (uint8_t)(((fskBytes[0] & 0x0Fu) << 2)
-                                       | (fskBytes[1] >> 6));
-                bool newBatt = (fskBytes[1] & 0x20u) != 0u;
-                int16_t d1 = (int16_t)(fskBytes[1] & 0x0Fu);
-                int16_t d2 = (int16_t)(fskBytes[2] >> 4);
-                int16_t d3 = (int16_t)(fskBytes[2] & 0x0Fu);
-                if (d1 <= 9 && d2 <= 9 && d3 <= 9) {
-                    int16_t tempCx10 = d1 * 100 + d2 * 10 + d3 - 400;
-                    uint8_t hum = (uint8_t)(fskBytes[3] & 0x7Fu);
-                    bool weakBatt = (fskBytes[3] & 0x80u) != 0u;
-                    if (hum > 100u)
-                        hum = 0xFFu;
-                    storeReading(WEATHER_PROTO_LACROSSE, id, 0, tempCx10, hum,
-                                 !weakBatt || newBatt);
-                }
-            }
-        }
-    }
-}
-
-static void fskProcessSample(int16_t s)
-{
-    /* Slow DC removal */
-    fskDc += ((int32_t)s - fskDc) >> 7;
-    int32_t v = (int32_t)s - fskDc;
-    int8_t bit = (v >= 0) ? 1 : 0;
-
-    if (bit == fskLastBit) {
-        fskRunLen++;
-    } else {
-        /* 17.241 kbps at 48 kHz -> 2.784 samples/bit */
-        uint32_t bits = (fskRunLen * 100u + 139u) / 278u;
-        if (bits == 0u && fskRunLen >= 2u)
-            bits = 1u;
-        if (bits > 16u)
-            fskSynced = false;
-        else {
-            for (uint32_t i = 0; i < bits; i++)
-                fskFeedBit((uint8_t)fskLastBit);
-        }
-        fskLastBit = bit;
-        fskRunLen  = 1u;
-    }
-}
-
-/* ── OOK/ASK (Nexus/Rubicson & Prologue) via 48 kHz envelope energy ──────── */
-
-static uint32_t ookEnv;
-static uint32_t ookNoise = 1200;
-static bool     ookCarrier;
-static uint32_t ookPulseSamples;
-static uint32_t ookGapSamples;
-static uint64_t ookBits;
-static uint8_t  ookBitCount;
-static uint32_t ookPulseTotal;
-
-static void ookDecodeFrame(uint64_t bits, uint8_t count)
-{
-    if (count < 16u)
+    if (count < 20u)
         return;
 
-    /* Nexus / Rubicson: 36 bits, constant 0xF nibble at bits [11:8] */
+    /* Nexus / Rubicson / TFA 30.3209: 36 bits, 0xF constant at [11:8] */
     if (count == 36u && (((bits >> 8) & 0x0Fu) == 0x0Fu)) {
         uint8_t id   = (uint8_t)((bits >> 28) & 0xFFu);
         bool battOk  = ((bits >> 27) & 1u) != 0u;
@@ -236,81 +153,214 @@ static void ookDecodeFrame(uint64_t bits, uint8_t count)
         return;
     }
 
-    /* Store any other OOK frame >= 16 bits in raw history for inspection */
     logRawFrame(WEATHER_PROTO_RAW_OOK, count, bits);
 }
 
-static void ookProcessSample(int16_t s)
+/* ── PWM decoders (LaCrosse TX141 / TFA 30.3221, Acurite, Fine Offset) ───── */
+
+static uint8_t pwmBytes[10];
+static uint8_t pwmCount;
+
+static uint8_t crc8_31(const uint8_t *d, size_t len)
 {
-    uint32_t mag = (uint32_t)(s < 0 ? -s : s);
-    ookEnv += (mag - ookEnv) >> 2;
-    /* Noise floor tracks the FM discriminator idle noise (fast rise, slow decay) */
-    if (ookEnv > ookNoise)
-        ookNoise += (ookEnv - ookNoise) >> 4;
-    else
-        ookNoise += (ookEnv - ookNoise) >> 9;
-    if (ookNoise < 600u)
-        ookNoise = 600u;
+    uint8_t crc = 0;
+    for (size_t i = 0; i < len; i++) {
+        crc ^= d[i];
+        for (uint8_t b = 0; b < 8u; b++)
+            crc = (crc & 0x80u) ? (uint8_t)((crc << 1) ^ 0x31u)
+                                : (uint8_t)(crc << 1);
+    }
+    return crc;
+}
 
-    /* On FM discriminator (BYPASS), OOK carrier ON causes quieting (env drops) */
-    bool carrier = (ookEnv * 2u) < ookNoise;
+static void pwmDecodeFrame(const uint8_t *b, uint8_t count)
+{
+    if (count < 24u)
+        return;
 
-    if (carrier) {
-        if (!ookCarrier) {
-            /* End of gap: ~48 samples/ms */
-            if (ookPulseSamples >= 10u && ookPulseSamples <= 48u) {
-                ookPulseTotal++;
-                if (ookGapSamples >= 155u && ookGapSamples <= 260u) {
-                    /* Sync ~4 ms */
-                    ookDecodeFrame(ookBits, ookBitCount);
-                    ookBits     = 0;
-                    ookBitCount = 0;
-                } else if (ookGapSamples >= 32u && ookGapSamples <= 70u) {
-                    /* Bit 0 (~1 ms gap) */
-                    if (ookBitCount < 64u) {
-                        ookBits = (ookBits << 1);
-                        ookBitCount++;
-                    }
-                } else if (ookGapSamples >= 72u && ookGapSamples <= 135u) {
-                    /* Bit 1 (~2 ms gap) */
-                    if (ookBitCount < 64u) {
-                        ookBits = (ookBits << 1) | 1ULL;
-                        ookBitCount++;
-                    }
-                } else {
-                    ookBitCount = 0;
-                }
-            } else {
-                ookBitCount = 0;
-            }
-            ookPulseSamples = 0;
-            ookGapSamples   = 0;
-            ookCarrier      = true;
+    /* LaCrosse TX141TH-Bv2 / TFA 30.3221 (40 bits, CRC8 or 37..40 bits) */
+    if (count >= 37u && count <= 41u) {
+        uint8_t id = b[0];
+        bool battOk = (b[1] & 0x80u) == 0u;
+        uint8_t ch = (uint8_t)(((b[1] >> 4) & 0x03u) + 1u);
+        int16_t rawT = (int16_t)(((uint16_t)(b[1] & 0x0Fu) << 8) | b[2]);
+        int16_t tempCx10 = rawT - 500;
+        uint8_t hum = b[3];
+        if (tempCx10 >= -400 && tempCx10 <= 650 && (hum <= 100u || hum == 0xAAu)) {
+            if (hum > 100u)
+                hum = 0xFFu;
+            storeReading(WEATHER_PROTO_TX141, id, ch, tempCx10, hum, battOk);
+            return;
         }
-        ookPulseSamples++;
+    }
+
+    /* Acurite 592TXR Tower (56 bits = 7 bytes, additive checksum) */
+    if (count == 56u) {
+        uint8_t sum = (uint8_t)(b[0] + b[1] + b[2] + b[3] + b[4] + b[5]);
+        if (sum == b[6] && (b[2] & 0x3Fu) == 0x04u) {
+            uint8_t id = b[1];
+            uint8_t ch = (uint8_t)(((b[0] >> 6) & 0x03u) + 1u);
+            bool battOk = (b[2] & 0x40u) != 0u;
+            uint8_t hum = (uint8_t)(b[3] & 0x7Fu);
+            int16_t rawT = (int16_t)(((uint16_t)(b[4] & 0x0Fu) << 7)
+                                     | (b[5] & 0x7Fu));
+            int16_t tempCx10 = rawT - 1000;
+            if (hum > 100u)
+                hum = 0xFFu;
+            storeReading(WEATHER_PROTO_ACURITE, id, ch, tempCx10, hum, battOk);
+            return;
+        }
+    }
+
+    /* Fine Offset WH1080/WH2 (40 or 80 bits, CRC8 poly 0x31) */
+    if (count >= 40u && count <= 80u) {
+        if (count >= 40u && crc8_31(b, 4) == b[4]) {
+            uint8_t id = (uint8_t)(((b[0] & 0x0Fu) << 4) | (b[1] >> 4));
+            int16_t rawT = (int16_t)(((uint16_t)(b[1] & 0x0Fu) << 8) | b[2]);
+            if (rawT & 0x0800)
+                rawT = (int16_t)-(rawT & 0x07FF);
+            uint8_t hum = b[3];
+            if (hum > 100u)
+                hum = 0xFFu;
+            storeReading(WEATHER_PROTO_WH1080, id, 1, rawT, hum, true);
+            return;
+        }
+    }
+
+    uint64_t raw = 0;
+    for (uint8_t i = 0; i < 6u && i < (count + 7u) / 8u; i++)
+        raw = (raw << 8) | b[i];
+    logRawFrame(WEATHER_PROTO_RAW_PWM, count, raw);
+}
+
+static void pwmPushBit(uint8_t bit)
+{
+    if (pwmCount < 80u) {
+        if (bit)
+            pwmBytes[pwmCount >> 3] |= (uint8_t)(0x80u >> (pwmCount & 7u));
+        else
+            pwmBytes[pwmCount >> 3] &= (uint8_t)~(0x80u >> (pwmCount & 7u));
+        pwmCount++;
+    }
+}
+
+/* ── AM envelope pulse extractor (48 kHz -> 48 samples = 1 ms) ───────────── */
+
+static int32_t  amDc;
+static uint32_t amEnv;
+static uint32_t amFloor = 180;
+static bool     amHigh;
+static uint32_t amPulseSamples;
+static uint32_t amGapSamples;
+static uint32_t pulseTotal;
+
+static void onPulseGap(uint32_t pulseS, uint32_t gapS)
+{
+    /* Convert samples @ 48 kHz to microseconds (approx * 21) */
+    uint32_t pUs = (pulseS * 1000u) / 48u;
+    uint32_t gUs = (gapS * 1000u) / 48u;
+
+    if (pUs < 140u || pUs > 2200u)
+        return;
+
+    pulseTotal++;
+
+    /* 1. Feed PPM decoder (fixed ~300-750 us pulse, gap carries bit) */
+    if (pUs >= 280u && pUs <= 800u) {
+        if (gUs >= 3000u && gUs <= 6500u) {
+            ppmDecodeFrame(ppmBits, ppmCount);
+            ppmBits  = 0;
+            ppmCount = 0;
+        } else if (gUs >= 750u && gUs <= 1450u) {
+            if (ppmCount < 64u) {
+                ppmBits <<= 1;
+                ppmCount++;
+            }
+        } else if (gUs >= 1600u && gUs <= 2700u) {
+            if (ppmCount < 64u) {
+                ppmBits = (ppmBits << 1) | 1ULL;
+                ppmCount++;
+            }
+        } else {
+            ppmCount = 0;
+        }
+    }
+
+    /* 2. Feed PWM decoder (pulse width carries bit: short 160-580 vs long 620-1650) */
+    if (pUs >= 160u && pUs <= 580u) {
+        pwmPushBit(1u);
+    } else if (pUs >= 620u && pUs <= 1650u) {
+        pwmPushBit(0u);
     } else {
-        if (ookCarrier)
-            ookCarrier = false;
-        ookGapSamples++;
-        if (ookGapSamples > 320u)
-            ookBitCount = 0;
+        pwmCount = 0;
+    }
+
+    if (gUs >= 2400u) {
+        pwmDecodeFrame(pwmBytes, pwmCount);
+        pwmCount = 0;
+        memset(pwmBytes, 0, sizeof(pwmBytes));
+    }
+}
+
+static void amProcessSample(int16_t s)
+{
+    amDc += ((int32_t)s - amDc) >> 7;
+    int32_t ac = (int32_t)s - amDc;
+    uint32_t mag = (uint32_t)(ac < 0 ? -ac : ac);
+
+    /* Fast envelope (time constant ~8 samples = 166 us) */
+    amEnv += (mag - amEnv) >> 3;
+
+    /* Adaptive noise floor tracks quiet baseline */
+    if (amEnv < amFloor)
+        amFloor += (amEnv - amFloor) >> 5;
+    else
+        amFloor += (amEnv - amFloor) >> 10;
+    if (amFloor < 120u)
+        amFloor = 120u;
+
+    uint32_t thresh = (amFloor * 2u) + 220u;
+    bool high = (amEnv > thresh);
+
+    if (high) {
+        if (!amHigh) {
+            if (amPulseSamples > 0u && amGapSamples > 0u)
+                onPulseGap(amPulseSamples, amGapSamples);
+            amPulseSamples = 0;
+            amGapSamples   = 0;
+            amHigh         = true;
+        }
+        amPulseSamples++;
+    } else {
+        if (amHigh)
+            amHigh = false;
+        amGapSamples++;
+        if (amGapSamples == 240u && amPulseSamples > 0u) {
+            /* Flush end-of-frame on idle timeout (~5 ms) */
+            onPulseGap(amPulseSamples, amGapSamples);
+            amPulseSamples = 0;
+        }
     }
 }
 
 void weather_init(void)
 {
-    fskShift    = 0;
-    fskSynced   = false;
-    fskRunLen   = 0;
-    ookBitCount = 0;
+    amDc           = 0;
+    amEnv          = 0;
+    amFloor        = 180;
+    amHigh         = false;
+    amPulseSamples = 0;
+    amGapSamples   = 0;
+    ppmBits        = 0;
+    ppmCount       = 0;
+    pwmCount       = 0;
+    memset(pwmBytes, 0, sizeof(pwmBytes));
 }
 
 void weather_pushSamples(const int16_t *samples, uint32_t count)
 {
-    for (uint32_t i = 0; i < count; i++) {
-        fskProcessSample(samples[i]);
-        ookProcessSample(samples[i]);
-    }
+    for (uint32_t i = 0; i < count; i++)
+        amProcessSample(samples[i]);
 }
 
 uint8_t weather_count(void)
@@ -340,7 +390,7 @@ void weather_clear(void)
 
 uint32_t weather_pulses(void)
 {
-    return ookPulseTotal;
+    return pulseTotal;
 }
 
 uint8_t weather_frameCount(void)
