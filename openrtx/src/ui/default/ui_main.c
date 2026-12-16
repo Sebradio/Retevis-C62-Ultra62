@@ -2548,8 +2548,9 @@ void _ui_drawMainTop(ui_state_t * ui_state)
                 case OPMODE_P25:     mTag = "P25"; break;
                 case OPMODE_YSF:     mTag = "YSF"; break;
                 case OPMODE_DSTAR:   mTag = "DST"; break;
-                case OPMODE_POCSAG:  mTag = "POC"; break;
-                case OPMODE_AM:      mTag = "AM";  break;
+                case OPMODE_POCSAG:   mTag = "POC"; break;
+                case OPMODE_TETRAPOL: mTag = "TPL"; break;
+                case OPMODE_AM:       mTag = "AM";  break;
                 case OPMODE_AUTO:    mTag = "AUT"; break;
                 default: break;
             }
@@ -3113,8 +3114,14 @@ void _ui_drawMainBottom()
             (void) mic_level;
             break;
         #endif
+        #if defined(CONFIG_POCSAG) || defined(CONFIG_TETRAPOL)
         #ifdef CONFIG_POCSAG
-        case OPMODE_POCSAG: {
+        case OPMODE_POCSAG:
+        #endif
+        #ifdef CONFIG_TETRAPOL
+        case OPMODE_TETRAPOL:
+        #endif
+        {
             extern void ui_drawPocsagSmeter(point_t pos, uint16_t width,
                                             uint16_t height, rssi_t rssi);
             ui_drawPocsagSmeter(meter_pos, meter_width, meter_height, rssi);
@@ -3149,6 +3156,9 @@ extern void _ui_drawDstarMain(ui_state_t *ui_state, bool memory);
 #endif
 #ifdef CONFIG_POCSAG
 extern void _ui_drawPocsagMain(ui_state_t *ui_state, bool memory);
+#endif
+#ifdef CONFIG_TETRAPOL
+extern void _ui_drawTetrapolMain(ui_state_t *ui_state, bool memory);
 #endif
 
 /**
@@ -3195,6 +3205,11 @@ static bool _ui_drawModeMain(ui_state_t *ui_state, bool memory)
         #ifdef CONFIG_POCSAG
         case OPMODE_POCSAG:
             _ui_drawPocsagMain(ui_state, memory);
+            return true;
+        #endif
+        #ifdef CONFIG_TETRAPOL
+        case OPMODE_TETRAPOL:
+            _ui_drawTetrapolMain(ui_state, memory);
             return true;
         #endif
         #if defined(CONFIG_UI_FM_SCREEN) && defined(CONFIG_M17)

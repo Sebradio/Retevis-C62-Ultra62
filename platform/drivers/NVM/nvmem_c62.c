@@ -266,6 +266,9 @@ static bool memchValidMode(uint8_t mode)
         case OPMODE_YSF:
         case OPMODE_DSTAR:
         case OPMODE_POCSAG:
+        case OPMODE_AM:
+        case OPMODE_AUTO:
+        case OPMODE_TETRAPOL:
             return true;
         default:
             return false;

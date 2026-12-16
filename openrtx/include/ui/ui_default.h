@@ -92,6 +92,8 @@ enum uiScreen
     POCSAG_LIST,
     SETTINGS_AM_LAB,
     SETTINGS_POCSAG,
+    TETRAPOL_LIST,
+    SETTINGS_TETRAPOL,
     MENU_ZONES,
     ZONE_ACTION,
     ZONE_CHANNELS,
@@ -208,6 +210,9 @@ enum settingsItems
 #endif
 #ifdef CONFIG_POCSAG
     S_POCSAG,
+#endif
+#ifdef CONFIG_TETRAPOL
+    S_TETRAPOL,
 #endif
     S_ACCESSIBILITY,
     S_RESET2DEFAULTS,
@@ -376,6 +381,18 @@ enum settingsPocsagItems
     POC_MESSAGES,
     POC_CLEAR_HIST,
     POC_NUM
+};
+#endif
+
+#ifdef CONFIG_TETRAPOL
+enum settingsTetrapolItems
+{
+    TP_FOLLOW = 0,
+    TP_SKIP_ENC,
+    TP_BAND_PLAN,
+    TP_HISTORY,
+    TP_CLEAR_HIST,
+    TP_NUM
 };
 #endif
 
@@ -1004,6 +1021,10 @@ extern const color_t yellow_fab413;
 void _ui_drawSettingsAmLab(ui_state_t *ui_state);
 #ifdef CONFIG_POCSAG
 void _ui_drawSettingsPocsag(ui_state_t *ui_state);
+#endif
+#ifdef CONFIG_TETRAPOL
+void _ui_drawSettingsTetrapol(ui_state_t *ui_state);
+void _ui_drawTetrapolList(ui_state_t *ui_state);
 #endif
 const char *ui_autoModeStatus(void);
 uint32_t ui_getRxTxTimerSec(bool *isTx);

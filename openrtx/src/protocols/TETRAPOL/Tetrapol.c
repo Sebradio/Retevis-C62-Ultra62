@@ -1,0 +1,1640 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Embedded TETRAPOL GMSK 8 kbps demodulator, physical layer, CCH/TCH/TSDU
+ * decoder and CCH->TCH call follower, adapted from open-source tetrapol-kit
+ * (PAS 0001-2 / PAS 0001-3-2 / PAS 0001-3-3) with zero dynamic allocation.
+ */
+
+#include "hwconfig.h"
+#include "protocols/TETRAPOL/Tetrapol.h"
+
+#ifdef CONFIG_TETRAPOL
+
+#include <math.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+
+#ifdef CONFIG_TETRAPOL_SECTION
+#define TETRAPOL_LARGE __attribute__((section(CONFIG_TETRAPOL_SECTION)))
+#else
+#define TETRAPOL_LARGE
+#endif
+
+/* Physical frame geometry (PAS 0001-2): 160 bits = 20 ms at 8000 bit/s */
+#define TP_HDR_LEN        8
+#define TP_DATA_LEN       152
+#define TP_FRAME_LEN      160
+#define TP_DATA_LEN1      52
+#define TP_DATA_OFFS      (TP_FRAME_LEN / 2)
+#define TP_RING_LEN       (6 * TP_FRAME_LEN)
+#define TP_MAX_MB_BLOCKS  8
+
+/* Frame types */
+#define TP_FT_VOICE       0
+#define TP_FT_DATA        1
+
+/* HDLC commands (PAS 0001-3-3) */
+#define HDLC_CMD_INFO     0x00
+#define HDLC_CMD_UI       0x03
+#define HDLC_CMD_UI_CD    0xa3
+#define HDLC_CMD_UI_VCH   0xc3
+#define HDLC_CMD_UI_P0    0x07
+
+/* LSDU_VCH codops */
+#define VCH_D_CHAN_FREE   0x00
+#define VCH_D_VOICE_STUFF 0x02
+#define VCH_D_START_SPCH  0x03
+#define VCH_D_VOICE_STUF2 0x04
+
+/* TSDU codops (PAS 0001-3-2) */
+#define TSDU_D_RELEASE        0x0c
+#define TSDU_D_RETURN         0x10
+#define TSDU_D_CALL_SETUP     0x32
+#define TSDU_D_CALL_CONNECT   0x34
+#define TSDU_D_CALL_START     0x3e
+#define TSDU_D_GROUP_ACT      0x55
+#define TSDU_D_GROUP_END      0x57
+#define TSDU_D_GROUP_IDLE     0x58
+#define TSDU_D_GROUP_PAGING   0x5b
+#define TSDU_D_CONNECT_DCH    0x60
+#define TSDU_D_SYSTEM_INFO    0x90
+#define TSDU_D_NEIGH_CELL     0x94
+#define TSDU_D_CALL_END       0xe2
+
+/* IEIs */
+#define IEI_KEY_REFERENCE     0x80
+#define IEI_KEY_OF_CALL       0x81
+
+/* Follow timeouts (ms) */
+#define FOLLOW_NO_VOICE_MS    2600u
+#define FOLLOW_VOICE_HANG_MS  1800u
+#define VOICE_ACTIVE_HANG_MS  450u
+
+/* =========================================================================
+ * PAS 0001-2 exact tables (scrambling, UHF diff precoding, interleavers)
+ * ========================================================================= */
+
+static const uint8_t scrambTable[127] = {
+    1, 1, 1, 1, 1, 1, 1, 0,  1, 0, 1, 0, 1, 0, 0, 1,
+    1, 0, 0, 1, 1, 1, 0, 1,  1, 1, 0, 1, 0, 0, 1, 0,
+    1, 1, 0, 0, 0, 1, 1, 0,  1, 1, 1, 1, 0, 1, 1, 0,
+    1, 0, 1, 1, 0, 1, 1, 0,  0, 1, 0, 0, 1, 0, 0, 0,
+    1, 1, 1, 0, 0, 0, 0, 1,  0, 1, 1, 1, 1, 1, 0, 0,
+    1, 0, 1, 0, 1, 1, 1, 0,  0, 1, 1, 0, 1, 0, 0, 0,
+    1, 0, 0, 1, 1, 1, 1, 0,  0, 0, 1, 0, 1, 0, 0, 0,
+    0, 1, 1, 0, 0, 0, 0, 0,  1, 0, 0, 0, 0, 0, 0
+};
+
+static const uint8_t diffPrecodUhf[TP_DATA_LEN] = {
+    1, 1, 1, 1, 1, 1, 1, 2,  1, 1, 2, 1, 1, 2, 1, 1,
+    2, 1, 1, 2, 1, 1, 2, 1,  1, 2, 1, 1, 2, 1, 1, 2,
+    1, 1, 2, 1, 1, 2, 1, 1,  2, 1, 1, 2, 1, 1, 2, 1,
+    1, 2, 1, 1, 2, 1, 1, 2,  1, 1, 2, 1, 1, 2, 1, 1,
+    2, 1, 1, 2, 1, 1, 2, 1,  1, 2, 1, 1, 2, 1, 1, 1,
+    1, 1, 1, 2, 1, 1, 2, 1,  1, 2, 1, 1, 2, 1, 1, 2,
+    1, 1, 2, 1, 1, 2, 1, 1,  2, 1, 1, 2, 1, 1, 2, 1,
+    1, 2, 1, 1, 2, 1, 1, 2,  1, 1, 2, 1, 1, 2, 1, 1,
+    2, 1, 1, 2, 1, 1, 2, 1,  1, 2, 1, 1, 2, 1, 1, 2,
+    1, 1, 2, 1, 1, 2, 1, 1
+};
+
+static const uint8_t interleaveVhf[TP_DATA_LEN] = {
+     0,  76,  38, 114,  19,  95,  57, 133,
+     3,  79,  41, 117,  22,  98,  60, 136,
+     6,  82,  44, 120,  25, 101,  63, 139,
+     9,  85,  47, 123,  28, 104,  66, 142,
+    12,  88,  50, 126,  31, 107,  69, 145,
+    15,  91,  53, 129,  34, 110,  72, 148,
+    18,  94,  56, 132,  37, 113,  75, 151,
+     2,  78,  40, 116,  21,  97,  59, 135,
+     5,  81,  43, 119,  24, 100,  62, 138,
+     8,  84,  46, 122,  27, 103,  65, 141,
+    11,  87,  49, 125,  30, 106,  68, 144,
+    14,  90,  52, 128,  33, 109,  71, 147,
+    17,  93,  55, 131,  36, 112,  74, 150,
+     1,  77,  39, 115,  20,  96,  58, 134,
+     4,  80,  42, 118,  23,  99,  61, 137,
+     7,  83,  45, 121,  26, 102,  64, 140,
+    10,  86,  48, 124,  29, 105,  67, 143,
+    13,  89,  51, 127,  32, 108,  70, 146,
+    16,  92,  54, 130,  35, 111,  73, 149
+};
+
+static const uint8_t interleaveVoiceUhf[TP_DATA_LEN] = {
+     1,  77,  38, 114,  20,  96,  59, 135,
+     3,  79,  41, 117,  23,  99,  62, 138,
+     5,  81,  44, 120,  26, 102,  65, 141,
+     8,  84,  47, 123,  29, 105,  68, 144,
+    11,  87,  50, 126,  32, 108,  71, 147,
+    14,  90,  53, 129,  35, 111,  74, 150,
+    17,  93,  56, 132,  37, 113,  73,   4,
+     0,  76,  40, 119,  19,  95,  58, 137,
+   151,  80,  42, 115,  24, 100,  60, 133,
+    12,  88,  48, 121,  30, 106,  66, 139,
+    18,  91,  51, 124,  28, 104,  67, 146,
+    10,  89,  52, 131,  34, 110,  70, 149,
+    13,  97,  57, 130,  36, 112,  75, 148,
+     6,  82,  39, 116,  16,  92,  55, 134,
+     2,  78,  43, 122,  22,  98,  61, 140,
+     9,  85,  45, 118,  27, 103,  63, 136,
+    15,  83,  46, 125,  25, 101,  64, 143,
+     7,  86,  49, 128,  31, 107,  69, 142,
+    21,  94,  54, 127,  33, 109,  72, 145
+};
+
+static const uint8_t interleaveDataUhf[TP_DATA_LEN] = {
+     1,  77,  38, 114,  20,  96,  59, 135,
+     3,  79,  41, 117,  23,  99,  62, 138,
+     5,  81,  44, 120,  26, 102,  65, 141,
+     8,  84,  47, 123,  29, 105,  68, 144,
+    11,  87,  50, 126,  32, 108,  71, 147,
+    14,  90,  53, 129,  35, 111,  74, 150,
+    17,  93,  56, 132,  37, 112,  76, 148,
+     2,  88,  40, 115,  19,  97,  58, 133,
+     4,  75,  43, 118,  22, 100,  61, 136,
+     7,  85,  46, 121,  25, 103,  64, 139,
+    10,  82,  49, 124,  28, 106,  67, 142,
+    13,  91,  52, 127,  31, 109,  73, 145,
+    16,  94,  55, 130,  34, 113,  70, 151,
+     0,  80,  39, 116,  21,  95,  57, 134,
+     6,  78,  42, 119,  24,  98,  60, 137,
+     9,  83,  45, 122,  27, 101,  63, 140,
+    12,  86,  48, 125,  30, 104,  66, 143,
+    15,  89,  51, 128,  33, 107,  69, 146,
+    18,  92,  54, 131,  36, 110,  72, 149
+};
+
+/* =========================================================================
+ * Internal decoder state (all large buffers placed in PSRAM)
+ * ========================================================================= */
+
+typedef struct {
+    uint8_t bits[126]; /* voice: 1+20+2+3+100=126; data: 1+66+2+5+2=76 */
+    int     frType;
+    int     broken;
+    int     syndromes;
+    int     bitsFixed;
+} tpFrame_t;
+
+typedef struct {
+    tpFrame_t frames[TP_MAX_MB_BLOCKS + 1];
+    int       fn[TP_MAX_MB_BLOCKS + 1];
+    int       nframes;
+    int       nerrs;
+} tpDataFrame_t;
+
+/* Compact 4-segment UI TSDU reassembler (covers D_SYSTEM_INFO & D_NEIGH_CELL) */
+typedef struct {
+    bool    used;
+    uint8_t segRef;
+    uint8_t nSegs;
+    uint8_t gotMask;
+    uint8_t segLen[4];
+    uint8_t segData[4][64];
+    uint32_t tickMs;
+} tpSegBuf_t;
+
+typedef struct {
+    /* GMSK 8 kbps demodulator (48 kHz -> 6.0 samples/bit) */
+    float    lpfHist[7];
+    uint8_t  lpfPos;
+    float    dcEst;
+    float    prevFilt;
+    float    bitPhase;      /* 0.0 .. 6.0 */
+    float    spb;           /* samples per bit ~ 6.0 */
+    bool     prevSign;
+
+    /* Physical bit stream ring */
+    uint8_t  bitBuf[TP_RING_LEN];
+    int      bitBegin;
+    int      bitEnd;
+    bool     hasSync;
+    bool     inverted;
+    int      syncErrs;
+
+    /* Scrambling constant (0..127) */
+    bool     isUhf;
+    int      scr;           /* -1 = auto-detecting */
+    int      scrGuess;
+    int16_t  scrStat[128];
+
+    /* Multi-block data reassemblers (CCH/SCH and VCH) */
+    tpDataFrame_t dfMain;
+    tpDataFrame_t dfVch;
+    tpSegBuf_t    segBuf[2];
+
+    /* RP-CELP voice synthesizer */
+    tetrapolRpcelp_t rpcelp;
+
+    /* Follow / call tracking */
+    bool     isFollowTch;
+    uint32_t followStartMs;
+    uint32_t lastVoiceFrameMs;
+    uint32_t lastTsduMs;
+    tetrapolFollowReq_t followReq;
+    uint32_t lastFollowSkipMs;
+    uint16_t skipGroupId;
+    uint16_t skipChanId;
+
+    /* History ring (newest at index 0 via ring head) */
+    tetrapolEvent_t history[TETRAPOL_HISTORY_SIZE];
+    uint8_t  histHead;
+    uint8_t  histCount;
+
+    /* Public status snapshot */
+    tetrapolStatus_t status;
+} tpState_t;
+
+static tpState_t tp TETRAPOL_LARGE;
+static pthread_mutex_t tpMutex = PTHREAD_MUTEX_INITIALIZER;
+static tetrapolAudioCb_t tpAudioCb;
+static bool tpInited;
+
+/* 7-tap Blackman-windowed LPF for 48 kHz (fc ~ 4.8 kHz, unit gain) */
+static const float gmskLpf[7] = {
+    0.030f, 0.115f, 0.225f, 0.260f, 0.225f, 0.115f, 0.030f
+};
+
+/* =========================================================================
+ * Bit & CRC helpers (PAS 0001-2 / PAS 0001-3-3)
+ * ========================================================================= */
+
+static uint32_t getBitsMsb(int len, const uint8_t *data, int skip)
+{
+    uint64_t r = 0;
+    for (int i = skip / 8; i < (skip + len + 7) / 8; ++i)
+        r = (r << 8) | data[i];
+    r >>= 7 - ((len + skip - 1) % 8);
+    r &= ((uint32_t)(~0u)) >> (32 - len);
+    return (uint32_t)r;
+}
+
+static void packBitsLsb(uint8_t *bytes, const uint8_t *bits, int offs, int nbits)
+{
+    bytes += offs / 8;
+    offs %= 8;
+    while (nbits > 0) {
+        while (offs < 8 && nbits > 0) {
+            *bytes |= (uint8_t)((*bits & 1u) << offs);
+            ++offs;
+            --nbits;
+            ++bits;
+        }
+        offs = 0;
+        ++bytes;
+    }
+}
+
+static bool checkFcs16(const uint8_t *data, int nbits)
+{
+    if (nbits < 32)
+        return false;
+    uint32_t crc = 0;
+    uint8_t b = data[0];
+    for (int i = 0; i < 8; ++i) {
+        crc = (crc << 1) | (b & 1u);
+        b >>= 1;
+    }
+    b = data[1];
+    for (int i = 0; i < 8; ++i) {
+        crc = (crc << 1) | (b & 1u);
+        b >>= 1;
+    }
+    crc ^= 0xffffu;
+    nbits -= 16;
+    data += 2;
+    for (; nbits > 0; ++data) {
+        b = *data;
+        for (int offs = 0; offs < 8 && nbits > 0; ++offs, --nbits) {
+            crc = (crc << 1) | (b & 1u);
+            b >>= 1;
+            if (crc & 0x10000u)
+                crc ^= 0x11021u;
+        }
+    }
+    return ((crc ^ 0xffffu) == 0u);
+}
+
+static void mkCrc5(uint8_t res[5], const uint8_t *in, int len)
+{
+    memset(res, 0, 5);
+    for (int i = 0; i < len; ++i) {
+        uint8_t inv = in[i] ^ res[0];
+        res[0] = res[1];
+        res[1] = res[2];
+        res[2] = res[3] ^ inv;
+        res[3] = res[4];
+        res[4] = inv;
+    }
+}
+
+static void mkCrc3(uint8_t res[3], const uint8_t *in, int len)
+{
+    memset(res, 0, 3);
+    for (int i = 0; i < len; ++i) {
+        uint8_t inv = in[i] ^ res[0];
+        res[0] = res[1];
+        res[1] = res[2] ^ inv;
+        res[2] = inv;
+    }
+    res[0] ^= 1u;
+    res[1] ^= 1u;
+    res[2] ^= 1u;
+}
+
+/* =========================================================================
+ * Physical frame decoder (PAS 0001-2: descramble, diff, deint, FEC, CRC)
+ * ========================================================================= */
+
+static int decodeConvBlock(uint8_t *sol, uint8_t *errs,
+                           const uint8_t *in, int solLen)
+{
+    int mod = 2 * solLen;
+    int nerrs = 0;
+    for (int i = 0; i < solLen; ++i) {
+        int b = 2 * i;
+        uint8_t s1 = in[(b + 2) % mod] ^ in[(b + 3) % mod];
+        uint8_t s2 = in[(b + 5) % mod] ^ in[(b + 6) % mod] ^ in[(b + 7) % mod];
+        sol[i]  = s1;
+        errs[i] = s1 ^ s2;
+        nerrs  += errs[i];
+    }
+    return nerrs;
+}
+
+static int fixSyndromes(uint8_t *frData, uint8_t *frErrs, int len, int *bitsFixed)
+{
+    int nerrs = 0;
+    for (int i = 0; i < len; ++i) {
+        if (!(frErrs[i] |
+              frErrs[(i + 1) % len] |
+              frErrs[(i + 2) % len] |
+              frErrs[(i + 3) % len] |
+              (frErrs[(i + 4) % len] ^ 1u) |
+              (frErrs[(i + 8) % len] ^ 1u) |
+              frErrs[(i + 9) % len] |
+              frErrs[(i + 10) % len] |
+              frErrs[(i + 11) % len] |
+              frErrs[(i + 12) % len])) {
+            nerrs += 2 + frErrs[(i + 5) % len] + frErrs[(i + 6) % len] + frErrs[(i + 7) % len];
+            *bitsFixed += 2 + frErrs[(i + 6) % len];
+            frData[(i + 6) % len] ^= 1u;
+            frData[(i + 7) % len] ^= frErrs[(i + 6) % len];
+            frData[(i + 8) % len] ^= 1u;
+            frErrs[(i + 4) % len] = 0;
+            frErrs[(i + 5) % len] = 0;
+            frErrs[(i + 6) % len] = 0;
+            frErrs[(i + 7) % len] = 0;
+            frErrs[(i + 8) % len] = 0;
+            i += 6;
+            continue;
+        }
+        if (!(frErrs[i] |
+              frErrs[(i + 1) % len] |
+              frErrs[(i + 2) % len] |
+              (frErrs[(i + 3) % len] ^ 1u) |
+              (frErrs[(i + 6) % len] ^ 1u) |
+              frErrs[(i + 7) % len] |
+              frErrs[(i + 8) % len] |
+              frErrs[(i + 9) % len])) {
+            nerrs += 2 + frErrs[(i + 4) % len] + frErrs[(i + 5) % len];
+            *bitsFixed += 2;
+            frData[(i + 5) % len] ^= 1u;
+            frData[(i + 6) % len] ^= 1u;
+            frErrs[(i + 3) % len] = 0;
+            frErrs[(i + 4) % len] = 0;
+            frErrs[(i + 5) % len] = 0;
+            frErrs[(i + 6) % len] = 0;
+            i += 4;
+            continue;
+        }
+        if (!(frErrs[i] |
+              frErrs[(i + 1) % len] |
+              (frErrs[(i + 2) % len] ^ 1u) |
+              (frErrs[(i + 4) % len] ^ 1u) |
+              frErrs[(i + 5) % len] |
+              frErrs[(i + 6) % len])) {
+            nerrs += 2 + frErrs[(i + 3) % len];
+            *bitsFixed += 1;
+            frData[(i + 4) % len] ^= 1u;
+            frErrs[(i + 2) % len] = 0;
+            frErrs[(i + 3) % len] = 0;
+            frErrs[(i + 4) % len] = 0;
+            i += 4;
+            continue;
+        }
+    }
+    return nerrs;
+}
+
+static void decodePhyFrame(tpFrame_t *fr, const uint8_t raw152[TP_DATA_LEN],
+                           bool isUhf, int scr)
+{
+    uint8_t tmp[TP_DATA_LEN];
+    uint8_t deint[TP_DATA_LEN];
+    uint8_t errs[TP_DATA_LEN];
+
+    fr->bitsFixed = 0;
+
+    if (scr == 0) {
+        memcpy(tmp, raw152, TP_DATA_LEN);
+    } else {
+        for (int k = 0; k < TP_DATA_LEN; ++k)
+            tmp[k] = raw152[k] ^ scrambTable[(k + scr) % 127];
+    }
+
+    if (isUhf) {
+        for (int j = TP_DATA_LEN - 1; j > 0; --j)
+            tmp[j] ^= tmp[j - diffPrecodUhf[j]];
+    }
+
+    const uint8_t *t1 = isUhf ? interleaveDataUhf : interleaveVhf;
+    for (int j = 0; j < TP_DATA_LEN1; ++j)
+        deint[j] = tmp[t1[j]];
+
+    fr->broken = decodeConvBlock(fr->bits, errs, deint, 26);
+    fr->syndromes = fr->broken;
+
+    if (fr->broken > 0) {
+        fr->broken -= fixSyndromes(fr->bits, errs, 26, &fr->bitsFixed);
+        if (fr->broken > 0)
+            return;
+    }
+
+    fr->frType = fr->bits[0] ? TP_FT_DATA : TP_FT_VOICE;
+
+    const uint8_t *t2 = isUhf
+        ? ((fr->frType == TP_FT_DATA) ? interleaveDataUhf : interleaveVoiceUhf)
+        : interleaveVhf;
+    for (int j = TP_DATA_LEN1; j < TP_DATA_LEN; ++j)
+        deint[j] = tmp[t2[j]];
+
+    if (fr->frType == TP_FT_VOICE) {
+        memcpy(fr->bits + 26, deint + 52, 100);
+        uint8_t crc[3];
+        mkCrc3(crc, fr->bits, 23);
+        fr->broken = (memcmp(fr->bits + 23, crc, 3) == 0) ? 0 : -1;
+        return;
+    }
+
+    fr->broken = decodeConvBlock(fr->bits + 26, errs + 26, deint + 52, 50);
+    fr->syndromes += fr->broken;
+    if (fr->broken > 0) {
+        fr->broken -= fixSyndromes(fr->bits + 26, errs + 26, 50, &fr->bitsFixed);
+        if (fr->broken > 0)
+            return;
+    }
+
+    uint8_t crc5[5];
+    mkCrc5(crc5, fr->bits, 69);
+    fr->broken = (memcmp(fr->bits + 69, crc5, 5) == 0) ? 0 : -1;
+}
+
+/* =========================================================================
+ * Multi-block data_frame reassembly (PAS 0001-3-3)
+ * ========================================================================= */
+
+static void dfReset(tpDataFrame_t *df)
+{
+    df->nframes = 0;
+    df->nerrs   = 0;
+}
+
+static bool dfCheckParity(tpDataFrame_t *df)
+{
+    for (int i = 3; i < 3 + 64; ++i) {
+        uint8_t p = 0;
+        for (int f = 0; f < df->nframes; ++f)
+            p ^= df->frames[f].bits[1 + i];
+        if (p != 0)
+            return false;
+    }
+    return true;
+}
+
+static void dfFixParity(tpDataFrame_t *df)
+{
+    int errIdx = 0;
+    for (int f = 0; f < df->nframes; ++f) {
+        if (df->frames[f].broken) {
+            errIdx = f;
+            break;
+        }
+    }
+    if (errIdx == df->nframes - 1)
+        return;
+    for (int i = 1; i < 67; ++i) {
+        uint8_t bit = 0;
+        for (int f = 0; f < df->nframes; ++f) {
+            if (f != errIdx)
+                bit ^= df->frames[f].bits[1 + i];
+        }
+        df->frames[errIdx].bits[1 + i] = bit;
+    }
+}
+
+static int dfCheckMulti(tpDataFrame_t *df)
+{
+    if (df->nerrs) {
+        dfFixParity(df);
+    } else if (!dfCheckParity(df)) {
+        dfReset(df);
+        return -1;
+    }
+    return 1;
+}
+
+static int dfPushFrame(tpDataFrame_t *df, const tpFrame_t *fr);
+
+static int dfPushRetry(tpDataFrame_t *df, const tpFrame_t *fr)
+{
+    int r = dfPushFrame(df, fr);
+    if (r == 0)
+        return -1;
+    if (r == 1)
+        return 2;
+    return r;
+}
+
+static int dfPushFrame(tpDataFrame_t *df, const tpFrame_t *fr)
+{
+    if (df->nframes >= TP_MAX_MB_BLOCKS + 1)
+        dfReset(df);
+
+    df->nerrs += fr->broken ? 1 : 0;
+    if (df->nerrs > 1) {
+        dfReset(df);
+        return -1;
+    }
+
+    int fn = fr->bits[1] | (fr->bits[2] << 1);
+    df->fn[df->nframes] = fr->broken ? -1 : fn;
+    memcpy(&df->frames[df->nframes], fr, sizeof(*fr));
+    df->nframes++;
+
+    if (df->nframes == 1) {
+        if (fr->broken)
+            return 0;
+        if (fn == 0)
+            return 1;
+        if (fn != 1) {
+            dfReset(df);
+            return -1;
+        }
+        return 0;
+    }
+
+    int fnPrev = df->fn[df->nframes - 2];
+    bool errPrev = (df->frames[df->nframes - 2].broken != 0);
+
+    if (df->nframes == 2) {
+        if (fr->broken) {
+            if (fnPrev != 1) {
+                dfReset(df);
+                return -1;
+            }
+            return 0;
+        }
+        if (fn == 3) {
+            if (errPrev) {
+                dfReset(df);
+                return -1;
+            }
+            return 1;
+        }
+        if (fn != 2) {
+            dfReset(df);
+            return dfPushRetry(df, fr);
+        }
+        return 0;
+    }
+
+    if (df->nframes == 3) {
+        if (fr->broken)
+            return 0;
+        if (fn != 2 && fn != 3) {
+            dfReset(df);
+            return dfPushRetry(df, fr);
+        }
+        return 0;
+    }
+
+    if (fr->broken) {
+        if (fnPrev == 2)
+            return dfCheckMulti(df);
+        return 0;
+    }
+
+    if (fn == 3) {
+        if (fnPrev != 3 && !errPrev) {
+            dfReset(df);
+            return -1;
+        }
+        return 0;
+    }
+    if (fn == 2) {
+        if (fnPrev != 3 && !errPrev) {
+            dfReset(df);
+            return -1;
+        }
+        return 0;
+    }
+    if (fn == 1) {
+        if (fnPrev != 2 && !errPrev) {
+            dfReset(df);
+            return -1;
+        }
+        return dfCheckMulti(df);
+    }
+
+    dfReset(df);
+    return dfPushRetry(df, fr);
+}
+
+static int dfGetBytes(tpDataFrame_t *df, uint8_t out[8 * TP_MAX_MB_BLOCKS])
+{
+    int nf = (df->nframes <= 2) ? df->nframes : (df->nframes - 1);
+    if (nf > TP_MAX_MB_BLOCKS)
+        nf = TP_MAX_MB_BLOCKS;
+    memset(out, 0, (size_t)(8 * nf));
+    for (int f = 0; f < nf; ++f)
+        packBitsLsb(out, &df->frames[f].bits[1 + 2], 64 * f, 64);
+    dfReset(df);
+    return nf * 64;
+}
+
+/* =========================================================================
+ * Event history & Channel-ID -> Frequency conversion
+ * ========================================================================= */
+
+uint32_t tetrapol_channelToFreq(uint16_t channelId, uint8_t plan)
+{
+    switch (plan) {
+        case TETRAPOL_PLAN_UHF_12K5:
+            return 368640000u + (uint32_t)channelId * 12500u;
+        case TETRAPOL_PLAN_400_12K5:
+            return 400000000u + (uint32_t)channelId * 12500u;
+        case TETRAPOL_PLAN_INPT_10K:
+        default:
+            /* France INPT 380-400 MHz (10 kHz raster + 5 kHz offset) */
+            return 368645000u + (uint32_t)channelId * 10000u;
+    }
+}
+
+static bool isValidFollowFreq(uint32_t hz)
+{
+    return (hz >= 370000000u && hz <= 480000000u) ||
+           (hz >= 68000000u  && hz <= 174000000u);
+}
+
+static void pushHistory(uint8_t kind, bool encrypted, uint16_t groupId,
+                        uint16_t channelId, uint32_t freqHz, uint8_t scr,
+                        uint32_t nowMs)
+{
+    /* Avoid flooding identical back-to-back activations within 3 seconds */
+    if (tp.histCount > 0u) {
+        const tetrapolEvent_t *last = &tp.history[tp.histHead];
+        if (last->kind == kind && last->groupId == groupId &&
+            last->channelId == channelId && (nowMs - last->tickMs) < 3000u) {
+            return;
+        }
+    }
+    tp.histHead = (uint8_t)((tp.histHead + TETRAPOL_HISTORY_SIZE - 1u) % TETRAPOL_HISTORY_SIZE);
+    tetrapolEvent_t *e = &tp.history[tp.histHead];
+    e->kind      = kind;
+    e->encrypted = encrypted;
+    e->groupId   = groupId;
+    e->channelId = channelId;
+    e->freqHz    = freqHz;
+    e->bsId      = tp.status.bsId;
+    e->rswId     = tp.status.rswId;
+    e->scr       = scr;
+    e->tickMs    = nowMs;
+    if (tp.histCount < TETRAPOL_HISTORY_SIZE)
+        tp.histCount++;
+    tp.status.historyCount = tp.histCount;
+}
+
+static void decodeCellId1(const uint8_t *d, uint8_t *bsOut, uint8_t *rswOut)
+{
+    uint32_t fmt = getBitsMsb(2, d, 0);
+    if (fmt == 0u) {
+        *bsOut  = (uint8_t)getBitsMsb(6, d, 2);
+        *rswOut = (uint8_t)getBitsMsb(4, d, 8);
+    } else if (fmt == 1u) {
+        *rswOut = (uint8_t)getBitsMsb(6, d, 2);
+        *bsOut  = (uint8_t)getBitsMsb(4, d, 8);
+    }
+}
+
+/* =========================================================================
+ * TSDU parser (PAS 0001-3-2)
+ * ========================================================================= */
+
+static void handleTsdu(const uint8_t *data, int len, uint32_t nowMs)
+{
+    if (len < 1)
+        return;
+
+    uint8_t codop = data[0];
+    tp.status.tsduCount++;
+    tp.status.lastActivityMs = nowMs;
+    tp.lastTsduMs = nowMs;
+
+    switch (codop) {
+        case TSDU_D_SYSTEM_INFO: {
+            if (len < 9)
+                break;
+            uint8_t cellState = data[1];
+            uint8_t mode = (uint8_t)((cellState >> 5) & 0x07u);
+            tp.status.cellMode = mode;
+            tp.status.isCch = true;
+
+            if (mode == 0u && len >= 17) {
+                tp.status.countryCode = data[3];
+                tp.status.netId       = (uint8_t)((data[4] >> 4) & 0x0Fu);
+                tp.status.bnId        = data[6];
+                decodeCellId1(&data[7], &tp.status.bsId, &tp.status.rswId);
+                tp.status.cellBn      = (uint16_t)getBitsMsb(12, &data[8], 4);
+                snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo),
+                         "CCH BN%u BS%u-%u",
+                         (unsigned)tp.status.bnId,
+                         (unsigned)tp.status.bsId,
+                         (unsigned)tp.status.rswId);
+            } else {
+                tp.status.bnId = data[3];
+                uint32_t fmt = getBitsMsb(2, &data[1], 8);
+                if (fmt == 0u) {
+                    tp.status.bsId  = (uint8_t)getBitsMsb(6, &data[1], 10);
+                    tp.status.rswId = (uint8_t)getBitsMsb(4, &data[1], 4);
+                } else if (fmt == 1u) {
+                    tp.status.rswId = (uint8_t)getBitsMsb(6, &data[1], 10);
+                    tp.status.bsId  = (uint8_t)getBitsMsb(4, &data[1], 4);
+                }
+                snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo),
+                         "CCH M%u BS%u-%u",
+                         (unsigned)mode,
+                         (unsigned)tp.status.bsId,
+                         (unsigned)tp.status.rswId);
+            }
+            break;
+        }
+
+        case TSDU_D_GROUP_ACT: {
+            if (len < 9)
+                break;
+            uint16_t grpId   = (uint16_t)getBitsMsb(12, data + 1, 4);
+            uint16_t chanId  = (uint16_t)getBitsMsb(12, data + 4, 4);
+            uint8_t  dScr    = data[7] & 0x7Fu;
+            uint8_t  keyRef  = data[8];
+            uint8_t  keyIdx  = keyRef & 0x0Fu;
+            bool     enc     = (keyIdx != 0u);
+            uint32_t tchHz   = tetrapol_channelToFreq(chanId, tp.status.bandPlan);
+
+            tp.status.activeGroup   = grpId;
+            tp.status.activeChannel = chanId;
+            tp.status.encrypted     = enc;
+
+            if (enc)
+                tp.status.encSkipped++;
+
+            snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo),
+                     "GRP %u CH%u %s",
+                     (unsigned)grpId, (unsigned)chanId, enc ? "ENC" : "CLR");
+            pushHistory(TETRAPOL_EVT_GRP_ACT, enc, grpId, chanId, tchHz, dScr, nowMs);
+
+            /* Trigger CCH -> TCH Follow when on home CCH and call is allowed */
+            if (!tp.isFollowTch && tp.status.followEn &&
+                (!tp.status.skipEnc || !enc) &&
+                isValidFollowFreq(tchHz) &&
+                tchHz != tp.status.homeFreqHz) {
+                /* Respect user manual skip for 12 seconds */
+                bool skipped = (tp.lastFollowSkipMs != 0u) &&
+                               ((nowMs - tp.lastFollowSkipMs) < 12000u) &&
+                               (tp.skipGroupId == grpId && tp.skipChanId == chanId);
+                if (!skipped) {
+                    tp.followReq.active       = true;
+                    tp.followReq.returnHome   = false;
+                    tp.followReq.targetFreqHz = tchHz;
+                    tp.followReq.channelId    = chanId;
+                    tp.followReq.groupId      = grpId;
+                    tp.followReq.scr          = dScr;
+                    tp.followReq.hasScr       = (dScr > 0u && dScr < 127u);
+                }
+            }
+            break;
+        }
+
+        case TSDU_D_CALL_CONNECT: {
+            if (len < 7)
+                break;
+            uint16_t chanId = (uint16_t)getBitsMsb(12, data + 2, 4);
+            uint8_t  dScr   = data[5] & 0x7Fu;
+            uint8_t  keyIdx = data[6] & 0x0Fu;
+            bool     enc    = (keyIdx != 0u);
+            uint32_t tchHz  = tetrapol_channelToFreq(chanId, tp.status.bandPlan);
+
+            tp.status.activeChannel = chanId;
+            tp.status.encrypted     = enc;
+            if (enc)
+                tp.status.encSkipped++;
+
+            snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo),
+                     "CALL CH%u %s", (unsigned)chanId, enc ? "ENC" : "CLR");
+            pushHistory(TETRAPOL_EVT_CALL_CONN, enc, 0u, chanId, tchHz, dScr, nowMs);
+
+            if (!tp.isFollowTch && tp.status.followEn &&
+                (!tp.status.skipEnc || !enc) &&
+                isValidFollowFreq(tchHz) &&
+                tchHz != tp.status.homeFreqHz) {
+                tp.followReq.active       = true;
+                tp.followReq.returnHome   = false;
+                tp.followReq.targetFreqHz = tchHz;
+                tp.followReq.channelId    = chanId;
+                tp.followReq.groupId      = 0u;
+                tp.followReq.scr          = dScr;
+                tp.followReq.hasScr       = (dScr > 0u && dScr < 127u);
+            }
+            break;
+        }
+
+        case TSDU_D_CALL_START: {
+            bool enc = false;
+            int pos = 1;
+            while (pos < len) {
+                uint8_t iei = data[pos++];
+                if (iei == IEI_KEY_REFERENCE && pos < len) {
+                    uint8_t kr = data[pos++];
+                    enc = ((kr & 0x0Fu) != 0u);
+                } else if (iei == IEI_KEY_OF_CALL && pos < len) {
+                    uint8_t klen = data[pos++];
+                    enc = true;
+                    pos += klen;
+                } else {
+                    break;
+                }
+            }
+            tp.status.encrypted = enc;
+            if (enc) {
+                tp.status.voiceActive = false;
+                tp.status.encSkipped++;
+                snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo), "TCH CHIFFRE");
+                if (tp.isFollowTch && tp.status.skipEnc) {
+                    tp.followReq.active     = false;
+                    tp.followReq.returnHome = true;
+                }
+            } else {
+                snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo), "TCH CLAIR");
+            }
+            break;
+        }
+
+        case TSDU_D_GROUP_PAGING: {
+            if (len < 5)
+                break;
+            uint16_t grpId  = (uint16_t)getBitsMsb(12, data + 1, 4);
+            bool     enc    = ((data[4] & 0x0Fu) != 0u);
+            tp.status.activeGroup = grpId;
+            snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo),
+                     "PAGE GRP %u %s", (unsigned)grpId, enc ? "ENC" : "CLR");
+            pushHistory(TETRAPOL_EVT_PAGING, enc, grpId, 0u, tp.status.activeFreqHz,
+                        (uint8_t)(tp.scr >= 0 ? tp.scr : 0), nowMs);
+            break;
+        }
+
+        case TSDU_D_NEIGH_CELL: {
+            if (len < 3)
+                break;
+            uint8_t cnt = data[1] & 0x0Fu;
+            if (cnt > TETRAPOL_MAX_NEIGHBOURS)
+                cnt = TETRAPOL_MAX_NEIGHBOURS;
+            if (len < 3 + 3 * (int)cnt)
+                break;
+            tp.status.nNeighbours = cnt;
+            for (uint8_t i = 0u; i < cnt; ++i) {
+                const uint8_t *p = data + 3 + 3 * i;
+                uint8_t  bnNb = (uint8_t)getBitsMsb(4, p, 0);
+                uint16_t chId = (uint16_t)getBitsMsb(12, p, 4);
+                tp.status.neighbours[i].bnNb      = bnNb;
+                tp.status.neighbours[i].channelId = chId;
+                tp.status.neighbours[i].freqHz    = tetrapol_channelToFreq(chId, tp.status.bandPlan);
+            }
+            break;
+        }
+
+        case TSDU_D_GROUP_END:
+        case TSDU_D_GROUP_IDLE:
+        case TSDU_D_RELEASE:
+        case TSDU_D_RETURN:
+        case TSDU_D_CALL_END: {
+            tp.status.voiceActive = false;
+            snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo), "FIN APPEL");
+            if (tp.isFollowTch) {
+                tp.followReq.active     = false;
+                tp.followReq.returnHome = true;
+            }
+            break;
+        }
+
+        case TSDU_D_CONNECT_DCH: {
+            if (len >= 6) {
+                uint16_t chId = (uint16_t)getBitsMsb(12, data + 2, 4);
+                snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo),
+                         "DCH CH%u", (unsigned)chId);
+            }
+            break;
+        }
+
+        default:
+            break;
+    }
+}
+
+/* =========================================================================
+ * HDLC + TPDU parser (unsegmented & 2..4-segment UI TSDUs)
+ * ========================================================================= */
+
+static void handleHdlcBytes(const uint8_t *raw, int nbits, uint32_t nowMs)
+{
+    if (nbits < 40 || !checkFcs16(raw, nbits))
+        return;
+
+    int payloadBits = nbits - 40; /* strip 3B HDLC hdr + 2B FCS */
+    int payloadBytes = payloadBits / 8;
+    if (payloadBytes < 2)
+        return;
+
+    uint8_t cmd = raw[2];
+    const uint8_t *p = raw + 3;
+
+    /* VCH in-band voice control (D_CHANNEL_FREE / D_START_SPEECH) */
+    if (cmd == HDLC_CMD_UI_VCH) {
+        uint8_t vchCodop = p[0];
+        if (vchCodop == VCH_D_CHAN_FREE) {
+            tp.status.voiceActive = false;
+            if (tp.isFollowTch) {
+                tp.followReq.active     = false;
+                tp.followReq.returnHome = true;
+            }
+        } else if (vchCodop == VCH_D_START_SPCH) {
+            tp.status.lastActivityMs = nowMs;
+            if (!tp.status.encrypted)
+                snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo), "PAROLE TCH");
+        }
+        return;
+    }
+
+    /* Ignore CD frames */
+    if (cmd == HDLC_CMD_UI_CD)
+        return;
+
+    /* Unnumbered UI (0x03/0x13) or Information (bit0 == 0) */
+    bool isUi   = ((cmd & 0xefu) == HDLC_CMD_UI);
+    bool isInfo = ((cmd & 0x01u) == HDLC_CMD_INFO);
+    if (!isUi && !isInfo)
+        return;
+
+    /* TPDU header: bit0=ext, bit1=seg, bits2..3=prio, bits4..7=tsap */
+    uint8_t hdr0 = p[0];
+    uint8_t ext  = (uint8_t)((hdr0 >> 7) & 1u);
+    uint8_t seg  = (uint8_t)((hdr0 >> 6) & 1u);
+
+    /* Unsegmented TPDU */
+    if (ext == 0u && seg == 0u) {
+        if (payloadBytes > 1)
+            handleTsdu(p + 1, payloadBytes - 1, nowMs);
+        return;
+    }
+
+    /* Segmented UI TPDU (up to 4 segments, e.g. D_SYSTEM_INFO / D_NEIGH_CELL) */
+    if (ext == 1u && payloadBytes >= 4) {
+        uint8_t ext1   = (uint8_t)((p[1] >> 7) & 1u);
+        uint8_t segRef = (uint8_t)(p[1] & 0x7Fu);
+        if (!ext1)
+            return;
+        uint8_t ext2   = (uint8_t)((p[2] >> 7) & 1u);
+        uint8_t pktNum = (uint8_t)(p[2] & 0x3Fu);
+        if (ext2 || pktNum >= 4u)
+            return;
+
+        /* Find or allocate slot for segRef */
+        tpSegBuf_t *sb = NULL;
+        for (int i = 0; i < 2; ++i) {
+            if (tp.segBuf[i].used && tp.segBuf[i].segRef == segRef) {
+                sb = &tp.segBuf[i];
+                break;
+            }
+        }
+        if (sb == NULL) {
+            int slot = (!tp.segBuf[0].used) ? 0 :
+                       (!tp.segBuf[1].used) ? 1 :
+                       ((tp.segBuf[0].tickMs <= tp.segBuf[1].tickMs) ? 0 : 1);
+            sb = &tp.segBuf[slot];
+            memset(sb, 0, sizeof(*sb));
+            sb->used   = true;
+            sb->segRef = segRef;
+        }
+        sb->tickMs = nowMs;
+
+        int n;
+        const uint8_t *segSrc;
+        if (seg == 0u) {
+            /* Last segment carries explicit length byte at p[3] */
+            n = p[3];
+            if (n > payloadBytes - 4 || n > 64) {
+                sb->used = false;
+                return;
+            }
+            segSrc = p + 4;
+            sb->nSegs = (uint8_t)(pktNum + 1u);
+        } else {
+            n = payloadBytes - 3;
+            if (n <= 0 || n > 64) {
+                sb->used = false;
+                return;
+            }
+            segSrc = p + 3;
+        }
+
+        memcpy(sb->segData[pktNum], segSrc, (size_t)n);
+        sb->segLen[pktNum] = (uint8_t)n;
+        sb->gotMask |= (uint8_t)(1u << pktNum);
+
+        if (sb->nSegs > 0u && sb->nSegs <= 4u) {
+            uint8_t needMask = (uint8_t)((1u << sb->nSegs) - 1u);
+            if ((sb->gotMask & needMask) == needMask) {
+                uint8_t full[256];
+                int fullLen = 0;
+                for (uint8_t k = 0u; k < sb->nSegs; ++k) {
+                    if (fullLen + sb->segLen[k] <= (int)sizeof(full)) {
+                        memcpy(full + fullLen, sb->segData[k], sb->segLen[k]);
+                        fullLen += sb->segLen[k];
+                    }
+                }
+                sb->used = false;
+                handleTsdu(full, fullLen, nowMs);
+            }
+        }
+    }
+}
+
+/* =========================================================================
+ * Physical channel frame handler (SCR detection + Voice/Data dispatch)
+ * ========================================================================= */
+
+static void detectScr(const uint8_t frData[TP_DATA_LEN])
+{
+    for (int s = 0; s < 128; ++s) {
+        tpFrame_t fr;
+        decodePhyFrame(&fr, frData, tp.isUhf, s);
+        if (fr.broken != 0) {
+            if (tp.scrStat[s] >= 2)
+                tp.scrStat[s] -= 2;
+            else
+                tp.scrStat[s] = 0;
+        } else {
+            if (tp.scrStat[s] < 1000)
+                tp.scrStat[s]++;
+        }
+    }
+
+    int best = 0, second = 1;
+    if (tp.scrStat[1] > tp.scrStat[0]) {
+        best = 1;
+        second = 0;
+    }
+    for (int s = 2; s < 128; ++s) {
+        if (tp.scrStat[s] >= tp.scrStat[best]) {
+            second = best;
+            best = s;
+        } else if (tp.scrStat[s] > tp.scrStat[second]) {
+            second = s;
+        }
+    }
+    tp.scrGuess = best;
+    /* Fast lock once one SCR leads cleanly by 6 valid frames (~120-200 ms) */
+    if (tp.scrStat[best] - tp.scrStat[second] >= 6) {
+        tp.scr = best;
+        tp.status.scr = (int8_t)best;
+    }
+}
+
+static void processPhyFrame(const uint8_t frData[TP_DATA_LEN], uint32_t nowMs)
+{
+    if (tp.scr < 0)
+        detectScr(frData);
+
+    int useScr = (tp.scr >= 0) ? tp.scr : tp.scrGuess;
+    tpFrame_t fr;
+    decodePhyFrame(&fr, frData, tp.isUhf, useScr);
+
+    if (fr.broken != 0) {
+        tp.status.badFrames++;
+        /* If locked SCR suddenly fails many frames in a row on a TCH, re-detect */
+        if (tp.scr >= 0 && tp.status.badFrames > 20u &&
+            (tp.status.badFrames % 25u) == 0u && !tp.status.voiceActive) {
+            tp.scr = -1;
+            tp.status.scr = -1;
+            memset(tp.scrStat, 0, sizeof(tp.scrStat));
+        }
+        return;
+    }
+
+    tp.status.goodFrames++;
+    tp.status.scr = (int8_t)useScr;
+
+    if (fr.frType == TP_FT_VOICE) {
+        tp.status.voiceFrames++;
+        tp.lastVoiceFrameMs = nowMs;
+        tp.status.lastVoiceMs = nowMs;
+        tp.status.lastActivityMs = nowMs;
+
+        /* Do NOT synthesize audio when encrypted & skipEnc is enabled */
+        if (tp.status.encrypted && tp.status.skipEnc) {
+            tp.status.voiceActive = false;
+            return;
+        }
+
+        tp.status.voiceActive = true;
+
+        /* Unpack exact 120 voice bits: voice1[0..19] + voice2[0..99] */
+        uint8_t vbits[120];
+        memcpy(vbits, fr.bits + 1, 20);
+        memcpy(vbits + 20, fr.bits + 26, 100);
+
+        int16_t pcm[TETRAPOL_FRAME_SAMPLES];
+        tetrapol_rpcelpDecode(&tp.rpcelp, vbits, pcm);
+
+        tetrapolAudioCb_t cb = tpAudioCb;
+        if (cb != NULL) {
+            pthread_mutex_unlock(&tpMutex);
+            cb(pcm);
+            pthread_mutex_lock(&tpMutex);
+        }
+        return;
+    }
+
+    /* Data frame: ASB bit0 routes to VCH (in-band voice ctrl) vs main CCH/SCH */
+    uint8_t asb0 = fr.bits[1 + 66];
+    tpDataFrame_t *df = asb0 ? &tp.dfVch : &tp.dfMain;
+    int r = dfPushFrame(df, &fr);
+    if (r > 0) {
+        uint8_t hdlcRaw[8 * TP_MAX_MB_BLOCKS];
+        int nbits = dfGetBytes(df, hdlcRaw);
+        handleHdlcBytes(hdlcRaw, nbits, nowMs);
+    }
+}
+
+/* =========================================================================
+ * Sync word search & tracking (normal + inverted polarity auto-detect)
+ * ========================================================================= */
+
+static int cmpSync(const uint8_t *d, bool inv)
+{
+    static const uint8_t dsync[7] = { 1, 0, 1, 0, 0, 1, 1 };
+    int err = 0;
+    uint8_t mask = inv ? 1u : 0u;
+    for (int i = 0; i < 7; ++i)
+        err += (dsync[i] ^ mask) ^ d[i + 1];
+    return err;
+}
+
+static bool findSync(void)
+{
+    int end = tp.bitEnd - TP_FRAME_LEN - TP_HDR_LEN;
+    while (tp.bitBegin <= end) {
+        int eNorm = cmpSync(&tp.bitBuf[tp.bitBegin], false) +
+                    cmpSync(&tp.bitBuf[tp.bitBegin + TP_FRAME_LEN], false);
+        if (eNorm <= 1) {
+            tp.inverted = false;
+            tp.syncErrs = 0;
+            return true;
+        }
+        int eInv = cmpSync(&tp.bitBuf[tp.bitBegin], true) +
+                   cmpSync(&tp.bitBuf[tp.bitBegin + TP_FRAME_LEN], true);
+        if (eInv <= 1) {
+            tp.inverted = true;
+            tp.syncErrs = 0;
+            return true;
+        }
+        tp.bitBegin++;
+    }
+    return false;
+}
+
+static void extractDiffFrame(uint8_t out152[TP_DATA_LEN])
+{
+    const uint8_t *src = &tp.bitBuf[tp.bitBegin + TP_HDR_LEN];
+    uint8_t inv = tp.inverted ? 1u : 0u;
+    uint8_t prev = 0u;
+    for (int i = 0; i < TP_DATA_LEN; ++i) {
+        uint8_t b = (src[i] ^ inv) & 1u;
+        prev = b ^ prev;
+        out152[i] = prev;
+    }
+    tp.bitBegin += TP_FRAME_LEN;
+}
+
+static int nextFrame(uint8_t out152[TP_DATA_LEN])
+{
+    if (tp.bitEnd - tp.bitBegin < TP_FRAME_LEN)
+        return 0;
+
+    if (cmpSync(&tp.bitBuf[tp.bitBegin], tp.inverted) == 0) {
+        extractDiffFrame(out152);
+        if (tp.syncErrs > 0)
+            tp.syncErrs--;
+        return 1;
+    }
+
+    if (tp.syncErrs > 6)
+        return -1;
+
+    /* Slip recovery within +/-16 bits */
+    int maxSlip = 16;
+    int bestPos = -1;
+    int bestErr = 99;
+    int maxEnd  = tp.bitEnd - TP_FRAME_LEN - TP_HDR_LEN;
+
+    for (int off = 0; off <= maxSlip; ++off) {
+        int p1 = tp.bitBegin + off;
+        if (p1 <= maxEnd) {
+            int e = cmpSync(&tp.bitBuf[p1], tp.inverted) +
+                    cmpSync(&tp.bitBuf[p1 + TP_FRAME_LEN], tp.inverted);
+            if (e < bestErr) {
+                bestErr = e;
+                bestPos = p1;
+            }
+        }
+        if (off > 0) {
+            int p2 = tp.bitBegin - off;
+            if (p2 >= 0 && p2 <= maxEnd) {
+                int e = cmpSync(&tp.bitBuf[p2], tp.inverted) +
+                        cmpSync(&tp.bitBuf[p2 + TP_FRAME_LEN], tp.inverted);
+                if (e < bestErr) {
+                    bestErr = e;
+                    bestPos = p2;
+                }
+            }
+        }
+        if (bestErr == 0)
+            break;
+    }
+
+    if (bestPos < 0 || bestErr > 2) {
+        tp.syncErrs = 2 * tp.syncErrs + 2;
+        if (tp.syncErrs > 10)
+            return -1;
+        /* Keep nominal position and try frame anyway */
+        extractDiffFrame(out152);
+        return 1;
+    }
+
+    if (bestErr > 0)
+        tp.syncErrs += 2;
+    tp.bitBegin = bestPos;
+    extractDiffFrame(out152);
+    return 1;
+}
+
+static void feedBits(const uint8_t *bits, int nbits, uint32_t nowMs)
+{
+    /* Compact bit buffer before appending */
+    int keepBefore = (tp.bitBegin > TP_DATA_OFFS) ? TP_DATA_OFFS : tp.bitBegin;
+    int avail = tp.bitEnd - tp.bitBegin;
+    if (tp.bitBegin > TP_DATA_OFFS) {
+        memmove(tp.bitBuf, &tp.bitBuf[tp.bitBegin - keepBefore],
+                (size_t)(avail + keepBefore));
+        tp.bitBegin = keepBefore;
+        tp.bitEnd   = keepBefore + avail;
+    }
+
+    int space = TP_RING_LEN - tp.bitEnd;
+    if (nbits > space)
+        nbits = space;
+    if (nbits > 0) {
+        memcpy(&tp.bitBuf[tp.bitEnd], bits, (size_t)nbits);
+        tp.bitEnd += nbits;
+    }
+
+    if (!tp.hasSync) {
+        tp.hasSync = findSync();
+        if (!tp.hasSync)
+            return;
+        tp.status.synced   = true;
+        tp.status.inverted = tp.inverted;
+        dfReset(&tp.dfMain);
+        dfReset(&tp.dfVch);
+    }
+
+    uint8_t frData[TP_DATA_LEN];
+    int r;
+    while ((r = nextFrame(frData)) > 0) {
+        processPhyFrame(frData, nowMs);
+        tp.status.syncErrs = (uint8_t)tp.syncErrs;
+    }
+
+    if (r < 0) {
+        tp.hasSync        = false;
+        tp.status.synced  = false;
+        tp.status.voiceActive = false;
+        dfReset(&tp.dfMain);
+        dfReset(&tp.dfVch);
+    }
+}
+
+/* =========================================================================
+ * Public API
+ * ========================================================================= */
+
+void tetrapol_init(void)
+{
+    pthread_mutex_lock(&tpMutex);
+    memset(&tp, 0, sizeof(tp));
+    tp.spb             = 6.0f; /* 48000 / 8000 */
+    tp.scr             = -1;
+    tp.status.scr      = -1;
+    tp.status.followEn = true;
+    tp.status.skipEnc  = true;
+    tp.status.bandPlan = TETRAPOL_PLAN_INPT_10K;
+    tetrapol_rpcelpReset(&tp.rpcelp);
+    tpInited           = true;
+    pthread_mutex_unlock(&tpMutex);
+}
+
+void tetrapol_reset(uint32_t homeFreqHz)
+{
+    if (!tpInited)
+        tetrapol_init();
+    pthread_mutex_lock(&tpMutex);
+    bool followEn  = tp.status.followEn;
+    bool skipEnc   = tp.status.skipEnc;
+    uint8_t plan   = tp.status.bandPlan;
+    uint8_t hHead  = tp.histHead;
+    uint8_t hCnt   = tp.histCount;
+
+    tp.lpfPos      = 0;
+    memset(tp.lpfHist, 0, sizeof(tp.lpfHist));
+    tp.dcEst       = 0.0f;
+    tp.prevFilt    = 0.0f;
+    tp.bitPhase    = 0.0f;
+    tp.spb         = 6.0f;
+    tp.prevSign    = false;
+    tp.bitBegin    = TP_DATA_OFFS;
+    tp.bitEnd      = TP_DATA_OFFS;
+    tp.hasSync     = false;
+    tp.inverted    = false;
+    tp.syncErrs    = 0;
+    tp.isUhf       = (homeFreqHz >= 300000000u);
+    tp.scr         = -1;
+    tp.scrGuess    = 0;
+    memset(tp.scrStat, 0, sizeof(tp.scrStat));
+    dfReset(&tp.dfMain);
+    dfReset(&tp.dfVch);
+    memset(tp.segBuf, 0, sizeof(tp.segBuf));
+    tetrapol_rpcelpReset(&tp.rpcelp);
+    tp.isFollowTch = false;
+    memset(&tp.followReq, 0, sizeof(tp.followReq));
+
+    memset(&tp.status, 0, sizeof(tp.status));
+    tp.status.scr          = -1;
+    tp.status.followEn     = followEn;
+    tp.status.skipEnc      = skipEnc;
+    tp.status.bandPlan     = plan;
+    tp.status.homeFreqHz   = homeFreqHz;
+    tp.status.activeFreqHz = homeFreqHz;
+    tp.status.historyCount = hCnt;
+    tp.histHead            = hHead;
+    tp.histCount           = hCnt;
+    pthread_mutex_unlock(&tpMutex);
+}
+
+void tetrapol_retuneReset(uint32_t tunedFreqHz, int forcedScr, bool isFollowTch)
+{
+    pthread_mutex_lock(&tpMutex);
+    tp.lpfPos      = 0;
+    memset(tp.lpfHist, 0, sizeof(tp.lpfHist));
+    tp.dcEst       = 0.0f;
+    tp.prevFilt    = 0.0f;
+    tp.bitPhase    = 0.0f;
+    tp.spb         = 6.0f;
+    tp.bitBegin    = TP_DATA_OFFS;
+    tp.bitEnd      = TP_DATA_OFFS;
+    tp.hasSync     = false;
+    tp.syncErrs    = 0;
+    tp.isUhf       = (tunedFreqHz >= 300000000u);
+    memset(tp.scrStat, 0, sizeof(tp.scrStat));
+    if (forcedScr >= 0 && forcedScr < 128) {
+        tp.scr        = forcedScr;
+        tp.scrGuess   = forcedScr;
+        tp.status.scr = (int8_t)forcedScr;
+    } else {
+        tp.scr        = -1;
+        tp.scrGuess   = 0;
+        tp.status.scr = -1;
+    }
+    dfReset(&tp.dfMain);
+    dfReset(&tp.dfVch);
+    memset(tp.segBuf, 0, sizeof(tp.segBuf));
+    tetrapol_rpcelpReset(&tp.rpcelp);
+
+    tp.isFollowTch         = isFollowTch;
+    tp.status.following    = isFollowTch;
+    tp.status.synced       = false;
+    tp.status.voiceActive  = false;
+    tp.status.activeFreqHz = tunedFreqHz;
+    if (isFollowTch) {
+        tp.status.encrypted = false;
+        tp.followStartMs    = 0u;
+        tp.lastVoiceFrameMs = 0u;
+    }
+    memset(&tp.followReq, 0, sizeof(tp.followReq));
+    pthread_mutex_unlock(&tpMutex);
+}
+
+void tetrapol_onReturnHome(uint32_t homeFreqHz)
+{
+    tetrapol_retuneReset(homeFreqHz, -1, false);
+}
+
+void tetrapol_setAudioCallback(tetrapolAudioCb_t cb)
+{
+    tpAudioCb = cb;
+}
+
+void tetrapol_processSamples(const int16_t *samples, size_t len, uint32_t nowMs)
+{
+    if (samples == NULL || len == 0u)
+        return;
+
+    pthread_mutex_lock(&tpMutex);
+
+    if (tp.isFollowTch && tp.followStartMs == 0u)
+        tp.followStartMs = nowMs;
+
+    uint8_t outBits[256];
+    int nBits = 0;
+
+    for (size_t i = 0u; i < len; ++i) {
+        /* 7-tap Gaussian/Blackman smoothing LPF at 48 kHz */
+        tp.lpfHist[tp.lpfPos] = (float)samples[i];
+        float y = 0.0f;
+        uint8_t idx = tp.lpfPos;
+        for (int k = 0; k < 7; ++k) {
+            y += tp.lpfHist[idx] * gmskLpf[k];
+            idx = (idx == 0u) ? 6u : (uint8_t)(idx - 1u);
+        }
+        tp.lpfPos = (uint8_t)((tp.lpfPos + 1u) % 7u);
+
+        /* Slow adaptive DC tracker (safe for GMSK runs) */
+        tp.dcEst += 0.0015f * (y - tp.dcEst);
+        float s = y - tp.dcEst;
+
+        /* Zero-crossing timing PLL: sample at bitPhase == spb (mid-symbol),
+         * so ideal symbol transitions land at bitPhase == 0.5 * spb (3.0). */
+        bool sign = (s >= 0.0f);
+        if (sign != tp.prevSign) {
+            float err = (0.5f * tp.spb) - tp.bitPhase;
+            tp.bitPhase += 0.15f * err;
+            tp.prevSign = sign;
+        }
+
+        tp.bitPhase += 1.0f;
+        if (tp.bitPhase >= tp.spb) {
+            tp.bitPhase -= tp.spb;
+            /* Sample bit near mid-symbol (with linear interpolation) */
+            outBits[nBits++] = (s >= 0.0f) ? 1u : 0u;
+            if (nBits == (int)sizeof(outBits)) {
+                feedBits(outBits, nBits, nowMs);
+                nBits = 0;
+            }
+        }
+        tp.prevFilt = s;
+    }
+
+    if (nBits > 0)
+        feedBits(outBits, nBits, nowMs);
+
+    /* Voice activity hang timer */
+    if (tp.status.voiceActive && (nowMs - tp.lastVoiceFrameMs) > VOICE_ACTIVE_HANG_MS)
+        tp.status.voiceActive = false;
+
+    /* CCH -> TCH follow return-home watchdog */
+    if (tp.isFollowTch) {
+        if (tp.lastVoiceFrameMs == 0u) {
+            if ((nowMs - tp.followStartMs) > FOLLOW_NO_VOICE_MS) {
+                tp.followReq.active     = false;
+                tp.followReq.returnHome = true;
+            }
+        } else if ((nowMs - tp.lastVoiceFrameMs) > FOLLOW_VOICE_HANG_MS) {
+            tp.followReq.active     = false;
+            tp.followReq.returnHome = true;
+        }
+    }
+
+    pthread_mutex_unlock(&tpMutex);
+}
+
+bool tetrapol_takeFollowReq(tetrapolFollowReq_t *req)
+{
+    if (req == NULL)
+        return false;
+    bool has = false;
+    pthread_mutex_lock(&tpMutex);
+    if (tp.followReq.active || tp.followReq.returnHome) {
+        *req = tp.followReq;
+        memset(&tp.followReq, 0, sizeof(tp.followReq));
+        has = true;
+    }
+    pthread_mutex_unlock(&tpMutex);
+    return has;
+}
+
+void tetrapol_setFollow(bool en)
+{
+    pthread_mutex_lock(&tpMutex);
+    tp.status.followEn = en;
+    if (!en && tp.isFollowTch) {
+        tp.followReq.active     = false;
+        tp.followReq.returnHome = true;
+    }
+    pthread_mutex_unlock(&tpMutex);
+}
+
+void tetrapol_setSkipEnc(bool en)
+{
+    pthread_mutex_lock(&tpMutex);
+    tp.status.skipEnc = en;
+    pthread_mutex_unlock(&tpMutex);
+}
+
+void tetrapol_setBandPlan(uint8_t plan)
+{
+    if (plan >= TETRAPOL_PLAN_COUNT)
+        plan = TETRAPOL_PLAN_INPT_10K;
+    pthread_mutex_lock(&tpMutex);
+    tp.status.bandPlan = plan;
+    pthread_mutex_unlock(&tpMutex);
+}
+
+uint8_t tetrapol_cycleBandPlan(void)
+{
+    pthread_mutex_lock(&tpMutex);
+    tp.status.bandPlan = (uint8_t)((tp.status.bandPlan + 1u) % TETRAPOL_PLAN_COUNT);
+    uint8_t p = tp.status.bandPlan;
+    pthread_mutex_unlock(&tpMutex);
+    return p;
+}
+
+void tetrapol_skipCurrentCall(void)
+{
+    pthread_mutex_lock(&tpMutex);
+    if (tp.isFollowTch) {
+        tp.skipGroupId      = tp.status.activeGroup;
+        tp.skipChanId       = tp.status.activeChannel;
+        tp.lastFollowSkipMs = tp.status.lastActivityMs;
+        tp.followReq.active     = false;
+        tp.followReq.returnHome = true;
+    }
+    pthread_mutex_unlock(&tpMutex);
+}
+
+void tetrapol_clearHistory(void)
+{
+    pthread_mutex_lock(&tpMutex);
+    tp.histHead  = 0u;
+    tp.histCount = 0u;
+    tp.status.historyCount = 0u;
+    tp.status.nNeighbours  = 0u;
+    pthread_mutex_unlock(&tpMutex);
+}
+
+void tetrapol_getStatus(tetrapolStatus_t *out)
+{
+    if (out == NULL)
+        return;
+    pthread_mutex_lock(&tpMutex);
+    *out = tp.status;
+    pthread_mutex_unlock(&tpMutex);
+}
+
+bool tetrapol_getHistory(uint8_t index, tetrapolEvent_t *out)
+{
+    if (out == NULL)
+        return false;
+    bool ok = false;
+    pthread_mutex_lock(&tpMutex);
+    if (index < tp.histCount) {
+        uint8_t pos = (uint8_t)((tp.histHead + index) % TETRAPOL_HISTORY_SIZE);
+        *out = tp.history[pos];
+        ok = true;
+    }
+    pthread_mutex_unlock(&tpMutex);
+    return ok;
+}
+
+#endif /* CONFIG_TETRAPOL */

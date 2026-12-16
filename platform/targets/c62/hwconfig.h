@@ -113,6 +113,9 @@ extern "C" {
 /* POCSAG receive (protocols/POCSAG/Pocsag.h): decoder & message history in PSRAM */
 #define CONFIG_POCSAG
 #define CONFIG_POCSAG_SECTION ".psram_section"
+/* TETRAPOL GMSK 8 kbps + RP-CELP voice receive (protocols/TETRAPOL/Tetrapol.h) */
+#define CONFIG_TETRAPOL
+#define CONFIG_TETRAPOL_SECTION ".psram_section"
 #define CONFIG_ZONES_SECTION ".psram_section"
 
 /* Battery type */

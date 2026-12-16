@@ -225,7 +225,8 @@ static bool flatMode(enum opmode mode)
     return (mode == OPMODE_M17) || (mode == OPMODE_TETRA)
         || (mode == OPMODE_DMR) || (mode == OPMODE_NXDN)
         || (mode == OPMODE_P25) || (mode == OPMODE_YSF)
-        || (mode == OPMODE_DSTAR) || (mode == OPMODE_POCSAG);
+        || (mode == OPMODE_DSTAR) || (mode == OPMODE_POCSAG)
+        || (mode == OPMODE_TETRAPOL);
 }
 
 /**
@@ -649,7 +650,7 @@ void radio_enableTx()
         return;
 #endif
     if (radioMode == OPMODE_POCSAG || radioMode == OPMODE_AM
-        || radioMode == OPMODE_AUTO)
+        || radioMode == OPMODE_AUTO || radioMode == OPMODE_TETRAPOL)
         return;
 #ifdef CONFIG_APRS
     /* APRS transmits on amateur 2 m and 70 cm bands only (belt-and-suspenders

@@ -86,7 +86,8 @@ enum opmode
     OPMODE_DSTAR = 9,       /**< D-STAR DV (receive/transmit) */
     OPMODE_POCSAG = 10,     /**< POCSAG pager (receive) */
     OPMODE_AM = 11,         /**< Analog AM Aviation (receive) */
-    OPMODE_AUTO = 12        /**< Auto-detect mode + lock */
+    OPMODE_AUTO = 12,       /**< Auto-detect mode + lock */
+    OPMODE_TETRAPOL = 13    /**< TETRAPOL GMSK + RP-CELP (receive) */
 };
 
 /**

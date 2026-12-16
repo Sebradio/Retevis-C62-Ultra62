@@ -40,6 +40,9 @@
 #ifdef CONFIG_POCSAG
 #include "protocols/POCSAG/Pocsag.h"
 #endif
+#ifdef CONFIG_TETRAPOL
+#include "protocols/TETRAPOL/Tetrapol.h"
+#endif
 #include "interfaces/radio.h"
 #include "protocols/TETRA/TetraCallRec.h"
 #include "interfaces/audio.h"
@@ -515,6 +518,9 @@ static const uint8_t modePickModes[] = {
 #ifdef CONFIG_POCSAG
     OPMODE_POCSAG,
 #endif
+#ifdef CONFIG_TETRAPOL
+    OPMODE_TETRAPOL,
+#endif
 };
 static const char *const modePickNames[] = {
     "FM (25k)",
@@ -548,6 +554,9 @@ static const char *const modePickNames[] = {
 #endif
 #ifdef CONFIG_POCSAG
     "POCSAG",
+#endif
+#ifdef CONFIG_TETRAPOL
+    "TETRAPOL",
 #endif
 };
 #define MODE_PICK_COUNT (sizeof(modePickModes) / sizeof(modePickModes[0]))
@@ -3054,8 +3063,9 @@ static const char *_ui_cheditModeShort(uint8_t mode)
         case OPMODE_P25:   return "P25";
         case OPMODE_YSF:   return "YSF";
         case OPMODE_DSTAR: return "DST";
-        case OPMODE_POCSAG: return "POC";
-        case OPMODE_AM:     return "AM";
+        case OPMODE_POCSAG:   return "POC";
+        case OPMODE_TETRAPOL: return "TPL";
+        case OPMODE_AM:       return "AM";
         case OPMODE_AUTO:   return "AUT";
         default:           return "?";
     }
@@ -3072,8 +3082,9 @@ static const char *_ui_cheditModeLong(uint8_t mode)
         case OPMODE_P25:   return "P25";
         case OPMODE_YSF:   return "YSF";
         case OPMODE_DSTAR: return "D-STAR";
-        case OPMODE_POCSAG: return "POCSAG";
-        case OPMODE_AM:     return "AM Avia";
+        case OPMODE_POCSAG:   return "POCSAG";
+        case OPMODE_TETRAPOL: return "TETRAPOL";
+        case OPMODE_AM:       return "AM Avia";
         case OPMODE_AUTO:   return "AUTO";
         default:           return "?";
     }
@@ -3707,7 +3718,10 @@ static bool _ui_drawMacroGrid(ui_state_t *ui_state)
         case OPMODE_TETRA: mode = "TETRA"; break;
 #endif
 #ifdef CONFIG_POCSAG
-        case OPMODE_POCSAG: mode = "POCSAG"; break;
+        case OPMODE_POCSAG:   mode = "POCSAG";   break;
+#endif
+#ifdef CONFIG_TETRAPOL
+        case OPMODE_TETRAPOL: mode = "TETRAPOL"; break;
 #endif
         case OPMODE_AM:     mode = "AM Avia"; break;
         case OPMODE_AUTO:   mode = "AUTO"; break;
@@ -3989,8 +4003,9 @@ static const char *_ui_zoneModeTag(uint8_t mode)
         case OPMODE_P25:    return "P25";
         case OPMODE_YSF:    return "YSF";
         case OPMODE_DSTAR:  return "DST";
-        case OPMODE_POCSAG: return "POC";
-        case OPMODE_AM:     return "AM";
+        case OPMODE_POCSAG:   return "POC";
+        case OPMODE_TETRAPOL: return "TPL";
+        case OPMODE_AM:       return "AM";
         case OPMODE_AUTO:   return "AUT";
         default:            return "?";
     }
@@ -4234,5 +4249,55 @@ void _ui_drawSettingsPocsag(ui_state_t *ui_state)
               color_white, "POCSAG (%u)", (unsigned)pocsag_getCount());
     _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
                           _ui_pocsagSetEntry, _ui_pocsagSetValue);
+}
+#endif
+
+#ifdef CONFIG_TETRAPOL
+/* ---------- Menu > Reglages > TETRAPOL (5 reglages) ---------- */
+static const char *const tetrapolMenuItems[TP_NUM] = {
+    "Suivi CCH->TCH",
+    "Ignorer chif.",
+    "Plan freq",
+    "Historique",
+    "Effacer hist.",
+};
+
+static int _ui_tetrapolSetEntry(char *buf, uint8_t max_len, uint8_t index)
+{
+    if (index >= TP_NUM)
+        return -1;
+    sniprintf(buf, max_len, "%s", tetrapolMenuItems[index]);
+    return 0;
+}
+
+static int _ui_tetrapolSetValue(char *buf, uint8_t max_len, uint8_t index)
+{
+    if (index >= TP_NUM)
+        return -1;
+    tetrapolStatus_t tps;
+    tetrapol_getStatus(&tps);
+    static const char *const planNames[TETRAPOL_PLAN_COUNT] = {
+        "INPT 10k", "UHF 12.5k", "400 12.5k"
+    };
+    switch (index) {
+        case TP_FOLLOW:     sniprintf(buf, max_len, "%s", tps.followEn ? "Oui" : "Non"); break;
+        case TP_SKIP_ENC:   sniprintf(buf, max_len, "%s", tps.skipEnc ? "Oui" : "Non"); break;
+        case TP_BAND_PLAN:  sniprintf(buf, max_len, "%s", planNames[tps.bandPlan % TETRAPOL_PLAN_COUNT]); break;
+        case TP_HISTORY:    sniprintf(buf, max_len, "%u", (unsigned)(tps.historyCount + tps.nNeighbours)); break;
+        case TP_CLEAR_HIST: sniprintf(buf, max_len, "OK"); break;
+        default:            buf[0] = '\0'; break;
+    }
+    return 0;
+}
+
+void _ui_drawSettingsTetrapol(ui_state_t *ui_state)
+{
+    tetrapolStatus_t tps;
+    tetrapol_getStatus(&tps);
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "TETRAPOL (%s)", tps.synced ? "SYNC" : "RX");
+    _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
+                          _ui_tetrapolSetEntry, _ui_tetrapolSetValue);
 }
 #endif

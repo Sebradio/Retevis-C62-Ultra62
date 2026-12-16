@@ -75,6 +75,9 @@
 #ifdef CONFIG_POCSAG
 #include "protocols/POCSAG/Pocsag.h"
 #endif
+#ifdef CONFIG_TETRAPOL
+#include "protocols/TETRAPOL/Tetrapol.h"
+#endif
 #include "core/zones.h"
 #ifdef UI_CALL_HISTORY
 #include "protocols/TETRA/TetraCallStore.h"
@@ -2326,8 +2329,9 @@ static const char *_ui_replayModeTag(uint8_t mode)
         case OPMODE_P25:   return "P25";
         case OPMODE_YSF:   return "YSF";
         case OPMODE_DSTAR: return "DST";
-        case OPMODE_POCSAG: return "POC";
-        default:           return "";
+        case OPMODE_POCSAG:   return "POC";
+        case OPMODE_TETRAPOL: return "TPL";
+        default:              return "";
     }
 }
 
@@ -4703,6 +4707,182 @@ void _ui_drawPocsagList(ui_state_t *ui_state)
               "OK:Lire  #:Eff  ESC:Ret");
 }
 #endif /* CONFIG_POCSAG */
+
+#ifdef CONFIG_TETRAPOL
+void _ui_drawTetrapolMain(ui_state_t *ui_state, bool memory)
+{
+    tetrapolStatus_t tps;
+    tetrapol_getStatus(&tps);
+
+    point_t l1 = { 0, (uint16_t)(layout.top_h + 15) };
+    point_t l2 = { 0, (uint16_t)(layout.top_h + 33) };
+    point_t l3 = { 0, (uint16_t)(layout.top_h + 50) };
+    point_t l4 = { 0, (uint16_t)(layout.top_h + 64) };
+    char line[40], freq[16];
+
+    /* Line 1: Relay / Follow status + SCR */
+    if (tps.following) {
+        _ui_mdFreq(freq, sizeof(freq), tps.activeFreqHz);
+        if (tps.activeGroup > 0u)
+            snprintf(line, sizeof(line), "TCH GRP %u  %s",
+                     (unsigned)tps.activeGroup, freq);
+        else
+            snprintf(line, sizeof(line), "TCH CH%u  %s",
+                     (unsigned)tps.activeChannel, freq);
+        gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER,
+                  _ui_mdInk(mdTalk), "%s", line);
+    } else if (tps.isCch) {
+        if (tps.scr >= 0)
+            snprintf(line, sizeof(line), "CCH BS%u-%u BN%u SCR%d",
+                     (unsigned)tps.bsId, (unsigned)tps.rswId,
+                     (unsigned)tps.bnId, (int)tps.scr);
+        else
+            snprintf(line, sizeof(line), "CCH BS%u-%u BN%u",
+                     (unsigned)tps.bsId, (unsigned)tps.rswId,
+                     (unsigned)tps.bnId);
+        gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER,
+                  _ui_mdInk(mdGroup), "%s", line);
+    } else if (tps.synced) {
+        if (tps.scr >= 0)
+            snprintf(line, sizeof(line), "TETRAPOL SYNC  SCR %d", (int)tps.scr);
+        else
+            snprintf(line, sizeof(line), "TETRAPOL SYNC (SCR...)");
+        gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER,
+                  _ui_mdInk(mdPlace), "%s", line);
+    } else {
+        static const char *const pl[TETRAPOL_PLAN_COUNT] = { "INPT 10k", "12.5k", "400 12k" };
+        snprintf(line, sizeof(line), "TETRAPOL %s  %s",
+                 pl[tps.bandPlan % TETRAPOL_PLAN_COUNT],
+                 tps.followEn ? "SUIVI" : "FIXE");
+        gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER,
+                  _ui_mdInk(mdGroup), "%s", line);
+    }
+
+    /* Line 2: Active voice / Encrypted alert / Channel or Frequency */
+    if (tps.voiceActive && !tps.encrypted) {
+        if (tps.activeGroup > 0u)
+            snprintf(line, sizeof(line), "VOIX CLAIRE GRP %u",
+                     (unsigned)tps.activeGroup);
+        else
+            snprintf(line, sizeof(line), "VOIX CLAIRE RP-CELP");
+        gfx_print(l2, FONT_SIZE_8PT, TEXT_ALIGN_CENTER,
+                  _ui_mdInk(mdVoice), "%s", line);
+    } else if (tps.encrypted && tps.synced) {
+        if (tps.activeGroup > 0u)
+            snprintf(line, sizeof(line), "CHIFFRE GRP %u (MUET)",
+                     (unsigned)tps.activeGroup);
+        else
+            snprintf(line, sizeof(line), "APPEL CHIFFRE (MUET)");
+        gfx_print(l2, FONT_SIZE_6PT, TEXT_ALIGN_CENTER,
+                  _ui_mdInk(mdWarn), "%s", line);
+    } else {
+        _ui_mdFreq(freq, sizeof(freq), state.channel.rx_frequency);
+        if (memory && state.channel.name[0] != '\0')
+            gfx_print(l2, FONT_SIZE_8PT, TEXT_ALIGN_CENTER,
+                      _ui_mdInk(color_white), "%s", state.channel.name);
+        else
+            gfx_print(l2, FONT_SIZE_8PT, TEXT_ALIGN_CENTER,
+                      _ui_mdInk(color_white), "%s MHz", freq);
+    }
+
+    /* Line 3: Latest TSDU / frame counters */
+    if (tps.lastInfo[0] != '\0') {
+        snprintf(line, sizeof(line), "%s  (%lu)",
+                 tps.lastInfo, (unsigned long)tps.goodFrames);
+        gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER,
+                  _ui_mdInk(color_white), "%s", line);
+    } else {
+        snprintf(line, sizeof(line), "GMSK 8k  OK:%lu  V:%lu",
+                 (unsigned long)tps.goodFrames,
+                 (unsigned long)tps.voiceFrames);
+        gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER,
+                  _ui_mdInk(mdMuted), "%s", line);
+    }
+
+    /* Line 4: Shortcuts & counts */
+    uint8_t totalList = (uint8_t)(tps.historyCount + tps.nNeighbours);
+    if (tps.nNeighbours > 0u)
+        snprintf(line, sizeof(line), "0:Histo(%u) V:%u *:Suiv",
+                 (unsigned)totalList, (unsigned)tps.nNeighbours);
+    else
+        snprintf(line, sizeof(line), "0:Histo(%u) *:Suivi #:Skip",
+                 (unsigned)totalList);
+    gfx_print(l4, FONT_SIZE_5PT, TEXT_ALIGN_CENTER,
+              _ui_mdInk(mdMuted), "%s", line);
+
+    _ui_drawMainBottom(ui_state);
+}
+
+void _ui_drawTetrapolList(ui_state_t *ui_state)
+{
+    tetrapolStatus_t tps;
+    tetrapol_getStatus(&tps);
+    uint8_t total = (uint8_t)(tps.historyCount + tps.nNeighbours);
+
+    gfx_clearScreen();
+    if (total == 0u) {
+        gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+                  color_white, "TETRAPOL Histo");
+        gfx_print(layout.line3_pos, layout.line3_font, TEXT_ALIGN_CENTER,
+                  mdMuted, "Aucun evenement");
+        point_t hint = { 0, (uint16_t)(CONFIG_SCREEN_HEIGHT - 2) };
+        gfx_print(hint, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, mdMuted, "ESC:Retour");
+        return;
+    }
+
+    if (ui_state->menu_selected >= total)
+        ui_state->menu_selected = (uint8_t)(total - 1u);
+
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER, color_white,
+              "TETRAPOL (%u) V:%u",
+              (unsigned)tps.historyCount, (unsigned)tps.nNeighbours);
+
+    uint16_t h = gfx_getFontHeight(FONT_SIZE_6PT);
+    uint16_t row = h + 6;
+    uint16_t rows = (CONFIG_SCREEN_HEIGHT - layout.top_h - 14) / row;
+    if (rows == 0)
+        rows = 1;
+    uint16_t first = _ui_listFirst(ui_state->menu_selected, rows, total);
+    point_t pos = { layout.horizontal_pad, (uint16_t)(layout.top_h + h + 4) };
+
+    for (uint8_t i = (uint8_t)first; i < total; ++i) {
+        if (pos.y + 10 > CONFIG_SCREEN_HEIGHT)
+            break;
+        bool sel = (i == ui_state->menu_selected);
+        if (sel) {
+            point_t bar = { 0, (uint16_t)(pos.y - h + 1) };
+            gfx_drawRect(bar, CONFIG_SCREEN_WIDTH, row - 1, color_white, true);
+        }
+
+        char line[36];
+        char fbuf[16];
+        color_t col = color_white;
+        if (i < tps.historyCount) {
+            tetrapolEvent_t ev;
+            if (!tetrapol_getHistory(i, &ev))
+                break;
+            _ui_mdFreq(fbuf, sizeof(fbuf), ev.freqHz);
+            snprintf(line, sizeof(line), "G%u CH%u %s %s",
+                     (unsigned)ev.groupId, (unsigned)ev.channelId,
+                     ev.encrypted ? "ENC" : "CLR", fbuf);
+            col = ev.encrypted ? mdWarn : mdVoice;
+        } else {
+            uint8_t ni = (uint8_t)(i - tps.historyCount);
+            _ui_mdFreq(fbuf, sizeof(fbuf), tps.neighbours[ni].freqHz);
+            snprintf(line, sizeof(line), "VOIS CH%u %s",
+                     (unsigned)tps.neighbours[ni].channelId, fbuf);
+            col = mdGroup;
+        }
+        gfx_print(pos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT,
+                  sel ? color_black : col, "%s", line);
+        pos.y += row;
+    }
+
+    point_t hint = { 0, (uint16_t)(CONFIG_SCREEN_HEIGHT - 2) };
+    gfx_print(hint, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, mdMuted,
+              "OK:Accord  #:Eff  ESC:Ret");
+}
+#endif /* CONFIG_TETRAPOL */
 
 #endif /* CONFIG_UI_FM_SCREEN || CONFIG_DMR_RX || CONFIG_P25 || CONFIG_YSF || CONFIG_DSTAR || CONFIG_SCAN */
 

@@ -324,6 +324,11 @@ target_sources(app PRIVATE
 target_sources(app PRIVATE
   ${OPENRTX_ROOT}/openrtx/src/protocols/POCSAG/Pocsag.c
   ${OPENRTX_ROOT}/openrtx/src/rtx/OpMode_POCSAG.cpp)
+# TETRAPOL receive + RP-CELP voice (CONFIG_TETRAPOL in hwconfig.h)
+target_sources(app PRIVATE
+  ${OPENRTX_ROOT}/openrtx/src/protocols/TETRAPOL/Tetrapol.c
+  ${OPENRTX_ROOT}/openrtx/src/protocols/TETRAPOL/TetrapolRpcelp.c
+  ${OPENRTX_ROOT}/openrtx/src/rtx/OpMode_TETRAPOL.cpp)
 target_sources(app PRIVATE ${OPENRTX_ROOT}/openrtx/src/core/bcast.c)
 target_sources(app PRIVATE ${OPENRTX_ROOT}/openrtx/src/core/replay.c)
 target_sources(app PRIVATE ${OPENRTX_ROOT}/openrtx/src/core/dtmf.c)

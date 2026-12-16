@@ -37,6 +37,9 @@
 #ifdef CONFIG_POCSAG
 #include "rtx/OpMode_POCSAG.hpp"
 #endif
+#ifdef CONFIG_TETRAPOL
+#include "rtx/OpMode_TETRAPOL.hpp"
+#endif
 
 static pthread_mutex_t   *cfgMutex;     // Mutex for incoming config messages
 static const rtxStatus_t *newCnf;       // Pointer for incoming config messages
@@ -78,6 +81,9 @@ static OpMode_DSTAR dstarMode;          // D-STAR mode handler
 #endif
 #ifdef CONFIG_POCSAG
 static OpMode_POCSAG pocsagMode;        // POCSAG receive mode handler
+#endif
+#ifdef CONFIG_TETRAPOL
+static OpMode_TETRAPOL tetrapolMode;    // TETRAPOL receive mode handler
 #endif
 
 
@@ -235,6 +241,9 @@ void rtx_task()
                 #endif
                 #ifdef CONFIG_POCSAG
                 case OPMODE_POCSAG: currMode = &pocsagMode; break;
+                #endif
+                #ifdef CONFIG_TETRAPOL
+                case OPMODE_TETRAPOL: currMode = &tetrapolMode; break;
                 #endif
                 default:   currMode = &noMode;
             }

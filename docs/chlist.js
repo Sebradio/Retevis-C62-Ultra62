@@ -14,6 +14,7 @@ export const OPMODE = Object.freeze({
   POCSAG: 10,
   AM: 11,
   AUTO: 12,
+  TETRAPOL: 13,
 });
 
 export const OPMODE_NAME = Object.freeze({
@@ -28,6 +29,7 @@ export const OPMODE_NAME = Object.freeze({
   10: "POCSAG",
   11: "AM",
   12: "AUTO",
+  13: "TETRAPOL",
 });
 
 // Exact 50 CTCSS tones in tenths of Hz (matching scripts/chlist.py & openrtx/src/core/cps.c).
@@ -108,6 +110,7 @@ const OPMODE_BY_MACRO = Object.freeze({
   OPMODE_POCSAG: OPMODE.POCSAG,
   OPMODE_AM: OPMODE.AM,
   OPMODE_AUTO: OPMODE.AUTO,
+  OPMODE_TETRAPOL: OPMODE.TETRAPOL,
 });
 
 const MACROS = new Set([

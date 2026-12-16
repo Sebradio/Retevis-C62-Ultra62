@@ -67,6 +67,9 @@
 #ifdef CONFIG_POCSAG
 #include "protocols/POCSAG/Pocsag.h"
 #endif
+#ifdef CONFIG_TETRAPOL
+#include "protocols/TETRAPOL/Tetrapol.h"
+#endif
 #include "core/voicePromptUtils.h"
 #include "core/beeps.h"
 #include "core/roger_beep.h"
@@ -275,6 +278,9 @@ const char *settings_items[] =
 #endif
 #ifdef CONFIG_POCSAG
     "POCSAG",
+#endif
+#ifdef CONFIG_TETRAPOL
+    "TETRAPOL",
 #endif
     "Accessibility",
     "Default Settings"
@@ -625,6 +631,9 @@ static const uint8_t settingsModeItems[] = { S_FM,
 #ifdef CONFIG_POCSAG
                                              S_POCSAG,
 #endif
+#ifdef CONFIG_TETRAPOL
+                                             S_TETRAPOL,
+#endif
                                            };
 static const uint8_t settingsModeOf[] = { OPMODE_FM,
                                           OPMODE_AM,
@@ -651,6 +660,9 @@ static const uint8_t settingsModeOf[] = { OPMODE_FM,
 #endif
 #ifdef CONFIG_POCSAG
                                           OPMODE_POCSAG,
+#endif
+#ifdef CONFIG_TETRAPOL
+                                          OPMODE_TETRAPOL,
 #endif
                                         };
 static const uint8_t settingsOtherItems[] = { S_RADIO, S_REPEATER,
@@ -2503,6 +2515,57 @@ static bool _ui_pocsagKeys(kbd_msg_t msg)
 }
 #endif
 
+#ifdef CONFIG_TETRAPOL
+static keyboard_t tetrapolPendingKey;
+
+static bool _ui_tetrapolKeys(kbd_msg_t msg)
+{
+    if (state.channel.mode != OPMODE_TETRAPOL) {
+        tetrapolPendingKey = 0;
+        return false;
+    }
+
+    if ((tetrapolPendingKey != 0) && ((msg.keys & tetrapolPendingKey) == 0)) {
+        keyboard_t pk = tetrapolPendingKey;
+        tetrapolPendingKey = 0;
+        tetrapolStatus_t ts;
+        tetrapol_getStatus(&ts);
+        if (pk == KEY_STAR) {
+            bool nf = !ts.followEn;
+            tetrapol_setFollow(nf);
+            ui_toast(nf ? "Suivi CCH->TCH: ON" : "Suivi CCH->TCH: OFF",
+                     1200, UI_TOAST_INFO);
+            return true;
+        }
+        if (pk == KEY_HASH) {
+            if (ts.following) {
+                tetrapol_skipCurrentCall();
+                ui_toast("Appel ignore -> CCH", 1100, UI_TOAST_INFO);
+            } else {
+                tetrapol_clearHistory();
+                ui_toast("Histo TETRAPOL efface", 1100, UI_TOAST_INFO);
+            }
+            return true;
+        }
+        if (pk == KEY_0) {
+            ui_state.last_main_state = state.ui_screen;
+            ui_state.menu_selected = 0;
+            state.ui_screen = TETRAPOL_LIST;
+            return true;
+        }
+    }
+
+    if (msg.long_press)
+        return false;
+
+    if (msg.keys & (KEY_STAR | KEY_HASH | KEY_0)) {
+        tetrapolPendingKey = msg.keys & (KEY_STAR | KEY_HASH | KEY_0);
+        return true;
+    }
+    return false;
+}
+#endif
+
 /* Mode AUTO: intelligent protocol detection + lock on first valid sync */
 static bool      autoArmed      = false;
 static bool      autoLocked     = false;
@@ -2537,33 +2600,38 @@ static const uint8_t autoProbeModes[] = {
 #ifdef CONFIG_POCSAG
     OPMODE_POCSAG,
 #endif
+#ifdef CONFIG_TETRAPOL
+    OPMODE_TETRAPOL,
+#endif
 };
 #define AUTO_PROBE_COUNT (sizeof(autoProbeModes) / sizeof(autoProbeModes[0]))
 
 static uint32_t _ui_autoProbeDwell(uint8_t m)
 {
     switch (m) {
-        case OPMODE_TETRA:  return 360U;
-        case OPMODE_POCSAG: return 300U;
-        case OPMODE_DMR:    return 260U;
-        default:            return 230U;
+        case OPMODE_TETRA:    return 360U;
+        case OPMODE_TETRAPOL: return 340U;
+        case OPMODE_POCSAG:   return 300U;
+        case OPMODE_DMR:      return 260U;
+        default:              return 230U;
     }
 }
 
 static const char *_ui_autoShortName(uint8_t m)
 {
     switch (m) {
-        case OPMODE_DMR:    return "DMR";
-        case OPMODE_TETRA:  return "TET";
-        case OPMODE_YSF:    return "YSF";
-        case OPMODE_P25:    return "P25";
-        case OPMODE_NXDN:   return "NXD";
-        case OPMODE_DSTAR:  return "DST";
-        case OPMODE_M17:    return "M17";
-        case OPMODE_POCSAG: return "POC";
-        case OPMODE_AM:     return "AM";
-        case OPMODE_FM:     return "FM";
-        default:            return "...";
+        case OPMODE_DMR:      return "DMR";
+        case OPMODE_TETRA:    return "TET";
+        case OPMODE_YSF:      return "YSF";
+        case OPMODE_P25:      return "P25";
+        case OPMODE_NXDN:     return "NXD";
+        case OPMODE_DSTAR:    return "DST";
+        case OPMODE_M17:      return "M17";
+        case OPMODE_POCSAG:   return "POC";
+        case OPMODE_TETRAPOL: return "TPL";
+        case OPMODE_AM:       return "AM";
+        case OPMODE_FM:       return "FM";
+        default:              return "...";
     }
 }
 
@@ -2621,6 +2689,13 @@ static bool _ui_autoModeSynced(uint8_t m)
             pocsagStatus_t pst;
             pocsag_getStatus(&pst);
             return pst.synced;
+        }
+#endif
+#ifdef CONFIG_TETRAPOL
+        case OPMODE_TETRAPOL: {
+            tetrapolStatus_t tps;
+            tetrapol_getStatus(&tps);
+            return tps.synced;
         }
 #endif
         default:
@@ -2728,7 +2803,8 @@ static void _ui_autoModeTick(long long now, bool *sync_rtx)
         autoLockedMode = state.channel.mode;
         if (state.ui_screen == MAIN_VFO
             && autoLockedMode != OPMODE_TETRA
-            && autoLockedMode != OPMODE_POCSAG)
+            && autoLockedMode != OPMODE_POCSAG
+            && autoLockedMode != OPMODE_TETRAPOL)
             state.channel.rx_only = 0;
         char tbuf[24];
         snprintf(tbuf, sizeof(tbuf), "AUTO verrou: %s",
@@ -3568,13 +3644,13 @@ static int32_t _ui_memoryChannelOfMode(int32_t from, int dir, uint8_t mode)
 }
 
 /* Last memory channel used in each mode, -1 for none yet */
-static int16_t memoryIndexOfMode[OPMODE_AUTO + 1] = {
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
+static int16_t memoryIndexOfMode[OPMODE_TETRAPOL + 1] = {
+    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
 };
 
 /* Last VFO of each mode: red keeps to the mode it is in, both ways */
-static channel_t vfoOfMode[OPMODE_AUTO + 1];
-static bool vfoOfModeSet[OPMODE_AUTO + 1];
+static channel_t vfoOfMode[OPMODE_TETRAPOL + 1];
+static bool vfoOfModeSet[OPMODE_TETRAPOL + 1];
 
 /**
  * The VFO to go back to from memory mode: the last one of the memory
@@ -3583,7 +3659,7 @@ static bool vfoOfModeSet[OPMODE_AUTO + 1];
 static void _ui_fsm_vfoOfMode(void)
 {
     uint8_t mode = state.channel.mode;
-    if((mode > OPMODE_AUTO) || (state.vfo_channel.mode == mode))
+    if((mode > OPMODE_TETRAPOL) || (state.vfo_channel.mode == mode))
         return;
 
     if(vfoOfModeSet[mode])
@@ -3617,7 +3693,7 @@ static int _ui_fsm_enterMemory(bool *sync_rtx)
 {
     uint8_t mode = state.channel.mode;
     int32_t from = state.channel_index;
-    if((mode <= OPMODE_AUTO) && (memoryIndexOfMode[mode] >= 0))
+    if((mode <= OPMODE_TETRAPOL) && (memoryIndexOfMode[mode] >= 0))
         from = memoryIndexOfMode[mode];
 
     int32_t idx = _ui_memoryChannelOfMode(from, 1, mode);
@@ -3638,7 +3714,7 @@ static int _ui_fsm_enterMemory(bool *sync_rtx)
  */
 static bool _ui_fsm_toModePlace(uint8_t from, uint8_t to, bool *sync_rtx)
 {
-    if((from > OPMODE_AUTO) || (to > OPMODE_AUTO))
+    if((from > OPMODE_TETRAPOL) || (to > OPMODE_TETRAPOL))
         return false;
 
     if(state.ui_screen == MAIN_MEM)
@@ -3809,6 +3885,30 @@ static bool _ui_fsm_toModePlace(uint8_t from, uint8_t to, bool *sync_rtx)
                     state.channel.bandwidth = BW_25;
                     state.channel.rx_only = 1;
                     state.channel.name[0] = '\0';
+                    state.channel.tx_frequency = state.channel.rx_frequency;
+                }
+                state.vfo_channel = state.channel;
+                state.ui_screen = MAIN_VFO;
+                *sync_rtx = true;
+                return true;
+            }
+#endif
+#ifdef CONFIG_TETRAPOL
+            if(to == OPMODE_TETRAPOL)
+            {
+                if(vfoOfModeSet[to])
+                {
+                    state.channel = vfoOfMode[to];
+                }
+                else
+                {
+                    state.channel.mode = OPMODE_TETRAPOL;
+                    state.channel.bandwidth = BW_12_5;
+                    state.channel.rx_only = 1;
+                    state.channel.name[0] = '\0';
+                    if (state.channel.rx_frequency < 380000000u ||
+                        state.channel.rx_frequency > 400000000u)
+                        state.channel.rx_frequency = 392005000u;
                     state.channel.tx_frequency = state.channel.rx_frequency;
                 }
                 state.vfo_channel = state.channel;
@@ -3988,6 +4088,9 @@ static bool _ui_scanModeOk(uint8_t mode)
         #ifdef CONFIG_POCSAG
         case OPMODE_POCSAG:
         #endif
+        #ifdef CONFIG_TETRAPOL
+        case OPMODE_TETRAPOL:
+        #endif
         case OPMODE_AM:
             return true;
         default:
@@ -4040,6 +4143,14 @@ static bool _ui_scanHeard(void)
             struct tetraStatus ts;
             tetra_getStatus(&ts);
             return ts.voice || (ts.call && !ts.callEncrypted);
+        }
+        #endif
+        #ifdef CONFIG_TETRAPOL
+        case OPMODE_TETRAPOL:
+        {
+            tetrapolStatus_t tps;
+            tetrapol_getStatus(&tps);
+            return tps.voiceActive && !tps.encrypted;
         }
         #endif
         default:
@@ -4330,7 +4441,8 @@ static void _ui_scanTick(long long now, bool *sync_rtx)
         rssi_t carrier = (state.settings.sqlLevel == 0) ? SCAN_CARRIER_DBM
                                                         : sql;
         long long wait = (state.channel.mode == OPMODE_DMR
-                          || state.channel.mode == OPMODE_POCSAG)
+                          || state.channel.mode == OPMODE_POCSAG
+                          || state.channel.mode == OPMODE_TETRAPOL)
                          ? SCAN_DMR_MS
                          : SCAN_DIGITAL_MS;
         bool hasSig = (rtx_getRssi() > carrier);
@@ -6219,6 +6331,9 @@ static const uint8_t uiModes[] = {
         #ifdef CONFIG_POCSAG
         OPMODE_POCSAG,
         #endif
+        #ifdef CONFIG_TETRAPOL
+        OPMODE_TETRAPOL,
+        #endif
 };
 #define UI_MODE_COUNT (sizeof(uiModes) / sizeof(uiModes[0]))
 
@@ -6314,6 +6429,18 @@ static void _ui_setMode(uint8_t next, bool *sync_rtx,
     {
         state.channel.bandwidth = BW_25;
         state.channel.rx_only = 1;
+    }
+#endif
+#ifdef CONFIG_TETRAPOL
+    if(next == OPMODE_TETRAPOL)
+    {
+        state.channel.bandwidth = BW_12_5;
+        state.channel.rx_only = 1;
+        if (state.channel.rx_frequency < 380000000u ||
+            state.channel.rx_frequency > 400000000u) {
+            state.channel.rx_frequency = 392005000u;
+            state.channel.tx_frequency = 392005000u;
+        }
     }
 #endif
     *sync_rtx = true;
@@ -8196,6 +8323,10 @@ static bool _ui_repeatScreen()
         case POCSAG_LIST:
         case SETTINGS_POCSAG:
 #endif
+#ifdef CONFIG_TETRAPOL
+        case TETRAPOL_LIST:
+        case SETTINGS_TETRAPOL:
+#endif
         case SETTINGS_AM_LAB:
         case MENU_ZONES:
         case ZONE_ACTION:
@@ -9005,6 +9136,13 @@ void ui_updateFSM(bool *sync_rtx)
                     }
                     else
                     #endif
+                    #ifdef CONFIG_TETRAPOL
+                    if(_ui_tetrapolKeys(msg))
+                    {
+                        // TETRAPOL follow, skip/clear, or history browse
+                    }
+                    else
+                    #endif
                     #ifdef CONFIG_UI_FM_SCREEN
                     if(_ui_vfoNumberKeys(msg, sync_rtx))
                     {
@@ -9042,7 +9180,7 @@ void ui_updateFSM(bool *sync_rtx)
                         // Save VFO channel
                         state.vfo_channel = state.channel;
                         #ifdef UI_MEMORY_BY_MODE
-                        if(state.channel.mode <= OPMODE_POCSAG)
+                        if(state.channel.mode <= OPMODE_TETRAPOL)
                         {
                             vfoOfMode[state.channel.mode] = state.channel;
                             vfoOfModeSet[state.channel.mode] = true;
@@ -9372,6 +9510,13 @@ void ui_updateFSM(bool *sync_rtx)
                     }
                     else
                     #endif
+                    #ifdef CONFIG_TETRAPOL
+                    if(_ui_tetrapolKeys(msg))
+                    {
+                        // TETRAPOL follow, skip/clear, or history browse
+                    }
+                    else
+                    #endif
                     #ifdef CONFIG_FAST_COPY
                     if(_ui_fastCopyKey(msg))
                     {
@@ -9400,7 +9545,7 @@ void ui_updateFSM(bool *sync_rtx)
 #endif
                         #ifdef UI_MEMORY_BY_MODE
                         // Remembered for coming back in this mode
-                        if(state.channel.mode <= OPMODE_POCSAG)
+                        if(state.channel.mode <= OPMODE_TETRAPOL)
                             memoryIndexOfMode[state.channel.mode] =
                                 state.channel_index;
                         _ui_fsm_vfoOfMode();
@@ -9776,6 +9921,94 @@ void ui_updateFSM(bool *sync_rtx)
                         case POC_CLEAR_HIST:
                             pocsag_clearHistory();
                             ui_toast("Historique efface", 1000, UI_TOAST_INFO);
+                            break;
+                        default:
+                            break;
+                    }
+                } else if (msg.keys & KEY_ESC) {
+                    _ui_menuBack(MENU_SETTINGS);
+                }
+                break;
+            }
+#endif
+#ifdef CONFIG_TETRAPOL
+            case TETRAPOL_LIST:
+            {
+                tetrapolStatus_t tps;
+                tetrapol_getStatus(&tps);
+                uint8_t total = (uint8_t)(tps.historyCount + tps.nNeighbours);
+                if (msg.long_press)
+                    break;
+                if (msg.keys & (KEY_UP | KNOB_LEFT)) {
+                    if (ui_state.menu_selected > 0)
+                        ui_state.menu_selected--;
+                } else if (msg.keys & (KEY_DOWN | KNOB_RIGHT)) {
+                    if (total > 0 && ui_state.menu_selected + 1 < total)
+                        ui_state.menu_selected++;
+                } else if (msg.keys & KEY_ENTER) {
+                    /* Tune directly to the selected history or neighbour frequency */
+                    uint32_t tuneHz = 0u;
+                    if (ui_state.menu_selected < tps.historyCount) {
+                        tetrapolEvent_t ev;
+                        if (tetrapol_getHistory(ui_state.menu_selected, &ev))
+                            tuneHz = ev.freqHz;
+                    } else {
+                        uint8_t ni = (uint8_t)(ui_state.menu_selected - tps.historyCount);
+                        if (ni < tps.nNeighbours)
+                            tuneHz = tps.neighbours[ni].freqHz;
+                    }
+                    if (tuneHz >= 68000000u && tuneHz <= 520000000u) {
+                        state.channel.mode = OPMODE_TETRAPOL;
+                        state.channel.rx_frequency = tuneHz;
+                        state.channel.tx_frequency = tuneHz;
+                        state.vfo_channel = state.channel;
+                        state.ui_screen = MAIN_VFO;
+                        *sync_rtx = true;
+                        ui_toast("Accord TPL", 900, UI_TOAST_INFO);
+                    }
+                } else if (msg.keys & KEY_HASH) {
+                    tetrapol_clearHistory();
+                    ui_state.menu_selected = 0;
+                    ui_toast("Histo efface", 900, UI_TOAST_INFO);
+                } else if (msg.keys & KEY_ESC) {
+                    state.ui_screen = ui_state.last_main_state;
+                }
+                break;
+            }
+            case SETTINGS_TETRAPOL:
+            {
+                tetrapolStatus_t tps;
+                tetrapol_getStatus(&tps);
+                if (msg.long_press)
+                    break;
+                if (msg.keys & (KEY_UP | KNOB_LEFT)) {
+                    if (ui_state.menu_selected > 0)
+                        ui_state.menu_selected--;
+                } else if (msg.keys & (KEY_DOWN | KNOB_RIGHT)) {
+                    if (ui_state.menu_selected + 1 < TP_NUM)
+                        ui_state.menu_selected++;
+                } else if (msg.keys & (KEY_LEFT | KEY_RIGHT | KEY_ENTER)) {
+                    bool dec = (msg.keys & KEY_LEFT) != 0;
+                    switch (ui_state.menu_selected) {
+                        case TP_FOLLOW:
+                            tetrapol_setFollow(!tps.followEn);
+                            break;
+                        case TP_SKIP_ENC:
+                            tetrapol_setSkipEnc(!tps.skipEnc);
+                            break;
+                        case TP_BAND_PLAN:
+                            if (dec)
+                                tetrapol_setBandPlan((uint8_t)((tps.bandPlan + TETRAPOL_PLAN_COUNT - 1u) % TETRAPOL_PLAN_COUNT));
+                            else
+                                tetrapol_cycleBandPlan();
+                            break;
+                        case TP_HISTORY:
+                            ui_state.menu_selected = 0;
+                            state.ui_screen = TETRAPOL_LIST;
+                            break;
+                        case TP_CLEAR_HIST:
+                            tetrapol_clearHistory();
+                            ui_toast("Histo efface", 900, UI_TOAST_INFO);
                             break;
                         default:
                             break;
@@ -11147,6 +11380,11 @@ void ui_updateFSM(bool *sync_rtx)
 #ifdef CONFIG_POCSAG
                         case S_POCSAG:
                             state.ui_screen = SETTINGS_POCSAG;
+                            break;
+#endif
+#ifdef CONFIG_TETRAPOL
+                        case S_TETRAPOL:
+                            state.ui_screen = SETTINGS_TETRAPOL;
                             break;
 #endif
                         case S_ACCESSIBILITY:
@@ -12838,6 +13076,14 @@ bool ui_updateGUI()
         }
         case SETTINGS_POCSAG:
             _ui_drawSettingsPocsag(&ui_state);
+            break;
+#endif
+#ifdef CONFIG_TETRAPOL
+        case TETRAPOL_LIST:
+            _ui_drawTetrapolList(&ui_state);
+            break;
+        case SETTINGS_TETRAPOL:
+            _ui_drawSettingsTetrapol(&ui_state);
             break;
 #endif
         case SETTINGS_AM_LAB:

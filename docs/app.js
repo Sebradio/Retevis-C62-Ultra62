@@ -52,7 +52,7 @@ const DEFAULT_MANIFEST = {
       badge: 'Recommandé',
       tagline: 'Tous Modes + Voix Numérique + TX + 3 Thèmes',
       description:
-        'FM/NFM/NFM+/WFM (86-108), AM Avia (labo), Mode AUTO, POCSAG, DMR (+ Motorola BP), TETRA, P25, D-STAR, YSF, NXDN, M17, APRS, Zones & Scan.',
+        'FM/NFM/NFM+/WFM (86-108), AM Avia (labo), Mode AUTO, TETRAPOL (CCH/TCH + RP-CELP voix), POCSAG, DMR (+ Motorola BP), TETRA, P25, D-STAR, YSF, NXDN, M17, APRS, Zones & Scan.',
       file: 'ultra62-full.bin',
       address: FLASH_ADDR.FIRMWARE,
       size: null,
@@ -144,6 +144,7 @@ const MODE_LETTER_NAME = Object.freeze({
   A: 'AM',
   U: 'AUTO',
   G: 'POCSAG',
+  L: 'TETRAPOL',
   P: 'P25',
   Y: 'YSF',
   S: 'D-STAR',
@@ -436,7 +437,7 @@ function compareSemver(a, b) {
 }
 
 function isInC62Band(hz) {
-  return (hz >= 108000000 && hz <= 174000000) || (hz >= 400000000 && hz <= 480000000);
+  return (hz >= 108000000 && hz <= 174000000) || (hz >= 380000000 && hz <= 480000000);
 }
 
 // ---------------------------------------------------------------------------
@@ -1518,6 +1519,7 @@ const CHANNEL_MODES = [
   { value: 'NXDN', label: 'NXDN' },
   { value: 'M17', label: 'M17' },
   { value: 'POCSAG', label: 'POCSAG' },
+  { value: 'TETRAPOL', label: 'TETRAPOL (380-400)' },
 ];
 
 function createEmptyModel() {
@@ -1681,6 +1683,7 @@ function getChannelModeKey(ch) {
     case OPMODE.POCSAG: return 'POCSAG';
     case OPMODE.AM: return 'AM';
     case OPMODE.AUTO: return 'AUTO';
+    case OPMODE.TETRAPOL: return 'TETRAPOL';
     default: return 'FM';
   }
 }
@@ -1764,6 +1767,13 @@ function applyModeToChannel(ch, modeKey) {
       ch.mode = OPMODE.AUTO;
       ch.bw = 12500;
       ch.rxOnly = true;
+      ch.txHz = ch.rxHz;
+      break;
+    case 'TETRAPOL':
+      ch.mode = OPMODE.TETRAPOL;
+      ch.bw = 12500;
+      ch.rxOnly = true;
+      if (ch.rxHz < 380000000 || ch.rxHz > 400000000) ch.rxHz = 392005000;
       ch.txHz = ch.rxHz;
       break;
     case 'NXDN':
@@ -2126,6 +2136,10 @@ function renderChannelDetailsCell(ch) {
 
   if (modeKey === 'AUTO') {
     return `<div class="details-inline"><span class="mono-muted">Détection auto + verrou</span>${skipHtml}</div>`;
+  }
+
+  if (modeKey === 'TETRAPOL') {
+    return `<div class="details-inline"><span class="mono-muted">TETRAPOL GMSK 8k + RP-CELP (RX)</span>${skipHtml}</div>`;
   }
 
   return `<div class="details-inline"><span class="mono-muted">25 kHz</span>${skipHtml}</div>`;
