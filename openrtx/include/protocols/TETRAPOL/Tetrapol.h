@@ -137,6 +137,21 @@ uint16_t tetrapol_freqToChannel(uint32_t freqHz, uint8_t plan);
 void tetrapol_getStatus(tetrapolStatus_t *out);
 bool tetrapol_getHistory(uint8_t index, tetrapolEvent_t *out);
 
+/* Human-readable INPT/ANTARES RFSI lookup (RRR-F-SS-III -> dept, fleet, vehicle) */
+typedef struct {
+    bool     valid;
+    uint16_t rrr;
+    uint8_t  fleetId;
+    uint8_t  ss;
+    char     deptCode[4];  /* e.g. "34", "2A", "75", "00" */
+    char     dept[18];     /* e.g. "34 Herault", "75 Paris" */
+    char     fleet[16];    /* e.g. "ANTARES", "CRS", "Securite pub" */
+    char     vehicle[22];  /* e.g. "VSAB/VSAV", "FPTSR", "SAMU/SMUR" */
+    char     unit[4];      /* e.g. "014" */
+} tetrapolRfsiInfo_t;
+
+bool tetrapol_decodeRfsi(const char *caller, tetrapolRfsiInfo_t *out);
+
 /* RP-CELP 6 kbps voice decoder (native C float, Cortex-M33 FPU) */
 typedef struct {
     float tab[160 * 3];

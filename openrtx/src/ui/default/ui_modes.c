@@ -4718,7 +4718,7 @@ void _ui_drawTetrapolMain(ui_state_t *ui_state, bool memory)
     point_t l2 = { 0, (uint16_t)(layout.top_h + 33) };
     point_t l3 = { 0, (uint16_t)(layout.top_h + 50) };
     point_t l4 = { 0, (uint16_t)(layout.top_h + 64) };
-    char line[40], freq[16];
+    char line[48], freq[16];
 
     /* Line 1: Relay / Follow status + SCR */
     if (tps.following) {
@@ -4792,18 +4792,22 @@ void _ui_drawTetrapolMain(ui_state_t *ui_state, bool memory)
                       _ui_mdInk(color_white), "%s MHz", freq);
     }
 
-    /* Line 3: Caller identity ("qui parle") / Latest TSDU / frame counters */
+    /* Line 3: Caller identity ("qui parle": vehicle + dept) / Latest TSDU */
     if (tps.lastCaller[0] != '\0') {
-        if (tps.activeGroup > 0u)
+        tetrapolRfsiInfo_t ri;
+        if (tetrapol_decodeRfsi(tps.lastCaller, &ri)) {
+            snprintf(line, sizeof(line), "%s (%s)", ri.vehicle, ri.dept);
+        } else if (tps.activeGroup > 0u) {
             snprintf(line, sizeof(line), "ID:%s G%u",
                      tps.lastCaller, (unsigned)tps.activeGroup);
-        else
+        } else {
             snprintf(line, sizeof(line), "ID:%s  (%lu)",
                      tps.lastCaller, (unsigned long)tps.goodFrames);
+        }
         gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER,
                   _ui_mdInk(mdTalk), "%s", line);
     } else if (tps.lastInfo[0] != '\0') {
-        snprintf(line, sizeof(line), "%s  (%lu)",
+        snprintf(line, sizeof(line), "%.28s (%lu)",
                  tps.lastInfo, (unsigned long)tps.goodFrames);
         gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER,
                   _ui_mdInk(color_white), "%s", line);
@@ -4840,89 +4844,101 @@ void _ui_drawTetrapolList(ui_state_t *ui_state)
               "INFOS (%u) V:%u",
               (unsigned)tps.historyCount, (unsigned)tps.nNeighbours);
 
-    /* Always-visible live dashboard: Cell, Followed Channel/Group, Caller */
-    uint16_t fh5 = gfx_getFontHeight(FONT_SIZE_5PT);
-    uint16_t step5 = (uint16_t)(fh5 + 3);
-    point_t dp = { layout.horizontal_pad, (uint16_t)(layout.top_h + fh5 + 2) };
+    /* Large-font live summary (8pt vehicle/caller + 6pt dept, channel, cell) */
+    uint16_t fh8 = gfx_getFontHeight(FONT_SIZE_8PT);
+    uint16_t fh6 = gfx_getFontHeight(FONT_SIZE_6PT);
+    uint16_t step6 = (uint16_t)(fh6 + 4);
+    point_t dp = { layout.horizontal_pad, (uint16_t)(layout.top_h + fh8 + 2) };
     uint32_t homeFreq = tps.homeFreqHz ? tps.homeFreqHz
                                        : state.channel.rx_frequency;
     uint16_t homeCh = tetrapol_freqToChannel(homeFreq, tps.bandPlan);
-    char hdr[40], fbuf[16];
+    char hdr[48], fbuf[16];
 
-    /* Row 1: Cellule (BS-RSW, BN, SCR, Home CH) */
-    if (tps.isCch) {
-        if (tps.scr >= 0)
-            snprintf(hdr, sizeof(hdr), "CEL:BS%u-%u BN%u SCR%d C%u",
-                     (unsigned)tps.bsId, (unsigned)tps.rswId,
-                     (unsigned)tps.bnId, (int)tps.scr, (unsigned)homeCh);
-        else
-            snprintf(hdr, sizeof(hdr), "CEL:BS%u-%u BN%u CH%u",
-                     (unsigned)tps.bsId, (unsigned)tps.rswId,
-                     (unsigned)tps.bnId, (unsigned)homeCh);
-        gfx_print(dp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, mdGroup, "%s", hdr);
-    } else if (tps.synced) {
-        if (tps.scr >= 0)
-            snprintf(hdr, sizeof(hdr), "CEL:SYNC CH%u SCR%d %s",
-                     (unsigned)homeCh, (int)tps.scr,
-                     tps.voiceActive ? "VOIX" : "RX");
-        else
-            snprintf(hdr, sizeof(hdr), "CEL:SYNC CH%u (SCR...)",
-                     (unsigned)homeCh);
-        gfx_print(dp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, mdPlace, "%s", hdr);
+    tetrapolRfsiInfo_t ri;
+    bool hasRfsi = (tps.lastCaller[0] != '\0') &&
+                   tetrapol_decodeRfsi(tps.lastCaller, &ri);
+
+    /* Row 1 (8pt BIG): Vehicle / Caller ("qui parle") */
+    if (hasRfsi) {
+        snprintf(hdr, sizeof(hdr), "%s #%s", ri.vehicle, ri.unit);
+        gfx_print(dp, FONT_SIZE_8PT, TEXT_ALIGN_LEFT, mdTalk, "%s", hdr);
+    } else if (tps.lastCaller[0] != '\0') {
+        snprintf(hdr, sizeof(hdr), "QUI: %s", tps.lastCaller);
+        gfx_print(dp, FONT_SIZE_8PT, TEXT_ALIGN_LEFT, mdTalk, "%s", hdr);
+    } else if (tps.activeTti > 0u) {
+        snprintf(hdr, sizeof(hdr), "QUI: TTI %u", (unsigned)tps.activeTti);
+        gfx_print(dp, FONT_SIZE_8PT, TEXT_ALIGN_LEFT, mdTalk, "%s", hdr);
     } else {
-        _ui_mdFreq(fbuf, sizeof(fbuf), homeFreq);
-        if (homeCh > 0u)
-            snprintf(hdr, sizeof(hdr), "CEL:CH%u %s (ATT)",
-                     (unsigned)homeCh, fbuf);
-        else
-            snprintf(hdr, sizeof(hdr), "CEL:%s (ATTENTE)", fbuf);
-        gfx_print(dp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, mdMuted, "%s", hdr);
+        gfx_print(dp, FONT_SIZE_8PT, TEXT_ALIGN_LEFT, mdMuted, "Appelant: ---");
     }
 
-    /* Row 2: Canal suivi + Groupe */
-    dp.y += step5;
+    /* Row 2 (6pt): Department & Fleet (or frame counters when idle) */
+    dp.y += step6;
+    if (hasRfsi) {
+        snprintf(hdr, sizeof(hdr), "%s - %s", ri.dept, ri.fleet);
+        gfx_print(dp, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, color_white, "%s", hdr);
+    } else {
+        snprintf(hdr, sizeof(hdr), "OK:%lu V:%lu T:%lu",
+                 (unsigned long)tps.goodFrames,
+                 (unsigned long)tps.voiceFrames,
+                 (unsigned long)tps.tsduCount);
+        gfx_print(dp, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, mdMuted, "%s", hdr);
+    }
+
+    /* Row 3 (6pt): Followed Channel + Group */
+    dp.y += step6;
     if (tps.following) {
         _ui_mdFreq(fbuf, sizeof(fbuf), tps.activeFreqHz);
         if (tps.activeGroup > 0u)
-            snprintf(hdr, sizeof(hdr), "TCH:CH%u %s G%u",
+            snprintf(hdr, sizeof(hdr), "TCH C%u %s G%u",
                      (unsigned)tps.activeChannel, fbuf,
                      (unsigned)tps.activeGroup);
         else
-            snprintf(hdr, sizeof(hdr), "TCH:CH%u %s",
+            snprintf(hdr, sizeof(hdr), "TCH CH%u %s",
                      (unsigned)tps.activeChannel, fbuf);
-        gfx_print(dp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT,
+        gfx_print(dp, FONT_SIZE_6PT, TEXT_ALIGN_LEFT,
                   tps.voiceActive ? mdVoice : mdTalk, "%s", hdr);
     } else if (tps.activeGroup > 0u || tps.activeChannel > 0u) {
-        snprintf(hdr, sizeof(hdr), "CAN:CH%u GRP:%u %s",
+        snprintf(hdr, sizeof(hdr), "CH%u GRP:%u %s",
                  (unsigned)tps.activeChannel, (unsigned)tps.activeGroup,
                  tps.encrypted ? "ENC" : (tps.voiceActive ? "VOIX" : "CLR"));
-        gfx_print(dp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT,
+        gfx_print(dp, FONT_SIZE_6PT, TEXT_ALIGN_LEFT,
                   tps.encrypted ? mdWarn : mdVoice, "%s", hdr);
     } else {
-        snprintf(hdr, sizeof(hdr), "SUIVI:%s GRP:-- TSDU:%lu",
-                 tps.followEn ? "ON" : "OFF",
-                 (unsigned long)tps.tsduCount);
-        gfx_print(dp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, mdMuted, "%s", hdr);
+        snprintf(hdr, sizeof(hdr), "SUIVI:%s  GRP:--",
+                 tps.followEn ? "ON" : "OFF");
+        gfx_print(dp, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, mdMuted, "%s", hdr);
     }
 
-    /* Row 3: Appelant ("qui parle": RFSI / TTI) */
-    dp.y += step5;
-    if (tps.lastCaller[0] != '\0') {
-        if (tps.activeTti > 0u && strncmp(tps.lastCaller, "TTI", 3) != 0)
-            snprintf(hdr, sizeof(hdr), "QUI:%s T%u",
-                     tps.lastCaller, (unsigned)tps.activeTti);
+    /* Row 4 (6pt): Cellule (BS-RSW, BN, SCR) */
+    dp.y += step6;
+    if (tps.isCch) {
+        if (tps.scr >= 0)
+            snprintf(hdr, sizeof(hdr), "CEL BS%u-%u BN%u S%d",
+                     (unsigned)tps.bsId, (unsigned)tps.rswId,
+                     (unsigned)tps.bnId, (int)tps.scr);
         else
-            snprintf(hdr, sizeof(hdr), "QUI:%s", tps.lastCaller);
-        gfx_print(dp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, mdTalk, "%s", hdr);
-    } else if (tps.activeTti > 0u) {
-        snprintf(hdr, sizeof(hdr), "QUI:TTI %u  V:%lu",
-                 (unsigned)tps.activeTti, (unsigned long)tps.voiceFrames);
-        gfx_print(dp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, mdTalk, "%s", hdr);
+            snprintf(hdr, sizeof(hdr), "CEL BS%u-%u BN%u C%u",
+                     (unsigned)tps.bsId, (unsigned)tps.rswId,
+                     (unsigned)tps.bnId, (unsigned)homeCh);
+        gfx_print(dp, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, mdGroup, "%s", hdr);
+    } else if (tps.synced) {
+        if (tps.scr >= 0)
+            snprintf(hdr, sizeof(hdr), "SYNC CH%u SCR%d %s",
+                     (unsigned)homeCh, (int)tps.scr,
+                     tps.voiceActive ? "VOIX" : "RX");
+        else
+            snprintf(hdr, sizeof(hdr), "SYNC CH%u (SCR...)",
+                     (unsigned)homeCh);
+        gfx_print(dp, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, mdPlace, "%s", hdr);
     } else {
-        snprintf(hdr, sizeof(hdr), "QUI:--  OK:%lu V:%lu",
-                 (unsigned long)tps.goodFrames,
-                 (unsigned long)tps.voiceFrames);
-        gfx_print(dp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, mdMuted, "%s", hdr);
+        _ui_mdFreq(fbuf, sizeof(fbuf), homeFreq);
+        if (homeCh > 0u)
+            snprintf(hdr, sizeof(hdr), "CH%u %s (ATT)",
+                     (unsigned)homeCh, fbuf);
+        else
+            snprintf(hdr, sizeof(hdr), "%s (ATTENTE)", fbuf);
+        gfx_print(dp, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, mdMuted, "%s", hdr);
     }
 
     uint16_t sepY = (uint16_t)(dp.y + 3);
@@ -4930,7 +4946,7 @@ void _ui_drawTetrapolList(ui_state_t *ui_state)
     gfx_drawRect(sepPos, (uint16_t)(CONFIG_SCREEN_WIDTH - 4), 1, mdMuted, true);
 
     if (total == 0u) {
-        point_t emptyPos = { 0, (uint16_t)(sepY + 24) };
+        point_t emptyPos = { 0, (uint16_t)(sepY + 20) };
         gfx_print(emptyPos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER,
                   mdMuted, "Aucun appel / voisin");
         point_t hint = { 0, (uint16_t)(CONFIG_SCREEN_HEIGHT - 2) };
@@ -4941,7 +4957,8 @@ void _ui_drawTetrapolList(ui_state_t *ui_state)
     if (ui_state->menu_selected >= total)
         ui_state->menu_selected = (uint8_t)(total - 1u);
 
-    uint16_t h = fh5;
+    /* Scrollable list below in 6pt (larger & easier to read) */
+    uint16_t h = fh6;
     uint16_t row = (uint16_t)(h + 5);
     uint16_t listTop = (uint16_t)(sepY + 3);
     uint16_t availH = (CONFIG_SCREEN_HEIGHT > listTop + 12)
@@ -4961,21 +4978,24 @@ void _ui_drawTetrapolList(ui_state_t *ui_state)
             gfx_drawRect(bar, CONFIG_SCREEN_WIDTH, row - 1, color_white, true);
         }
 
-        char line[40];
+        char line[48];
         color_t col = color_white;
         if (i < tps.historyCount) {
             tetrapolEvent_t ev;
             if (!tetrapol_getHistory(i, &ev))
                 break;
-            if (ev.caller[0] != '\0') {
+            tetrapolRfsiInfo_t eri;
+            if (ev.caller[0] != '\0' && tetrapol_decodeRfsi(ev.caller, &eri)) {
                 if (ev.groupId > 0u)
-                    snprintf(line, sizeof(line), "G%u %s C%u",
-                             (unsigned)ev.groupId, ev.caller,
-                             (unsigned)ev.channelId);
+                    snprintf(line, sizeof(line), "%.11s %s G%u",
+                             eri.vehicle, eri.deptCode, (unsigned)ev.groupId);
                 else
-                    snprintf(line, sizeof(line), "%s C%u %s",
-                             ev.caller, (unsigned)ev.channelId,
-                             ev.encrypted ? "ENC" : "CLR");
+                    snprintf(line, sizeof(line), "%.11s %s C%u",
+                             eri.vehicle, eri.deptCode, (unsigned)ev.channelId);
+            } else if (ev.caller[0] != '\0') {
+                snprintf(line, sizeof(line), "%s C%u %s",
+                         ev.caller, (unsigned)ev.channelId,
+                         ev.encrypted ? "ENC" : "CLR");
             } else {
                 _ui_mdFreq(fbuf, sizeof(fbuf), ev.freqHz);
                 snprintf(line, sizeof(line), "G%u C%u %s %s",
@@ -4990,7 +5010,7 @@ void _ui_drawTetrapolList(ui_state_t *ui_state)
                      (unsigned)tps.neighbours[ni].channelId, fbuf);
             col = mdGroup;
         }
-        gfx_print(pos, FONT_SIZE_5PT, TEXT_ALIGN_LEFT,
+        gfx_print(pos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT,
                   sel ? color_black : col, "%s", line);
         pos.y += row;
     }

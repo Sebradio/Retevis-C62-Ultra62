@@ -757,12 +757,26 @@ static bool decodeCallerAddr(const uint8_t *d, int avail, char out[16])
         return false;
     uint8_t cna = (uint8_t)getBitsMsb(3, d, 1);
     if (cna == 1u && avail >= 5) {
-        /* ADDRESS_CNA_RFSI: 9 nibbles starting at bit 4 -> RRR-F-SS-III */
+        /* ADDRESS_CNA_RFSI: 9 decimal BCD nibbles starting at bit 4 -> RRR-F-SS-III */
         uint8_t n[9];
-        for (int i = 0; i < 9; ++i)
+        for (int i = 0; i < 9; ++i) {
             n[i] = (uint8_t)getBitsMsb(4, d, 4 + 4 * i);
-        snprintf(out, 16, "%X%X%X-%X-%X%X-%X%X%X",
-                 n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8]);
+            if (n[i] > 9u)
+                return false;
+        }
+        out[0]  = (char)('0' + n[0]);
+        out[1]  = (char)('0' + n[1]);
+        out[2]  = (char)('0' + n[2]);
+        out[3]  = '-';
+        out[4]  = (char)('0' + n[3]);
+        out[5]  = '-';
+        out[6]  = (char)('0' + n[4]);
+        out[7]  = (char)('0' + n[5]);
+        out[8]  = '-';
+        out[9]  = (char)('0' + n[6]);
+        out[10] = (char)('0' + n[7]);
+        out[11] = (char)('0' + n[8]);
+        out[12] = '\0';
         return true;
     }
     if (cna == 3u && avail >= 2) {
@@ -870,13 +884,20 @@ static void handleTsdu(const uint8_t *data, int len, uint32_t nowMs)
             if (enc)
                 tp.status.encSkipped++;
 
-            if (len >= 12 && data[9] == IEI_TTI) {
-                uint16_t tti = (uint16_t)getBitsMsb(12, &data[10], 4);
-                if (tti != 0u && tti != 0x0FFFu) {
-                    tp.status.activeTti = tti;
-                    if (tp.status.lastCaller[0] == '\0')
-                        snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller),
-                                 "TTI %u", (unsigned)tti);
+            if (len >= 11 && data[9] == IEI_TTI) {
+                /* PAS 0001-3-2: IEI_TTI carries an address_t (RFSI RRR-F-SS-III or PABX) */
+                char caller[16];
+                if (decodeCallerAddr(&data[10], len - 10, caller)) {
+                    snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller),
+                             "%s", caller);
+                } else if (len >= 12) {
+                    uint16_t tti = (uint16_t)getBitsMsb(12, &data[10], 4);
+                    if (tti != 0u && tti != 0x0FFFu) {
+                        tp.status.activeTti = tti;
+                        if (tp.status.lastCaller[0] == '\0')
+                            snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller),
+                                     "TTI %u", (unsigned)tti);
+                    }
                 }
             }
 
@@ -1020,7 +1041,9 @@ static void handleTsdu(const uint8_t *data, int len, uint32_t nowMs)
 
         case TSDU_D_CALL_SETUP: {
             char caller[16];
-            if (len >= 6 && decodeCallerAddr(data + 1, len - 1, caller)) {
+            bool ok = (len >= 7 && decodeCallerAddr(data + 2, len - 2, caller)) ||
+                      (len >= 6 && decodeCallerAddr(data + 1, len - 1, caller));
+            if (ok) {
                 snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller), "%s", caller);
                 snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo), "ID %s", caller);
                 pushHistory(TETRAPOL_EVT_VOICE, tp.status.encrypted,
@@ -1840,6 +1863,206 @@ bool tetrapol_getHistory(uint8_t index, tetrapolEvent_t *out)
     }
     pthread_mutex_unlock(&tpMutex);
     return ok;
+}
+
+/* =========================================================================
+ * France INPT / ANTARES RFSI lookup tables (RRR-F-SS-III -> clear labels)
+ * Stored in const Flash (zero RAM footprint), pure 7-bit ASCII for C62 fonts.
+ * ========================================================================= */
+
+static const char *const kInptDepts[96] = {
+    "",               "Ain",            "Aisne",          "Allier",
+    "Alpes Hte-Prov", "Hautes-Alpes",   "Alpes-Marit.",   "Ardeche",
+    "Ardennes",       "Ariege",         "Aube",           "Aude",
+    "Aveyron",        "B-du-Rhone",     "Calvados",       "Cantal",
+    "Charente",       "Charente-Mar.",  "Cher",           "Correze",
+    "Corse",          "Cote-d'Or",      "Cotes-d'Armor",  "Creuse",
+    "Dordogne",       "Doubs",          "Drome",          "Eure",
+    "Eure-et-Loir",   "Finistere",      "Gard",           "Hte-Garonne",
+    "Gers",           "Gironde",        "Herault",        "Ille-et-Vil.",
+    "Indre",          "Indre-et-Loire", "Isere",          "Jura",
+    "Landes",         "Loir-et-Cher",   "Loire",          "Haute-Loire",
+    "Loire-Atlant.",  "Loiret",         "Lot",            "Lot-et-Gar.",
+    "Lozere",         "Maine-et-Loire", "Manche",         "Marne",
+    "Haute-Marne",    "Mayenne",        "Meurthe-Mos.",   "Meuse",
+    "Morbihan",       "Moselle",        "Nievre",         "Nord",
+    "Oise",           "Orne",           "Pas-de-Calais",  "Puy-de-Dome",
+    "Pyr-Atlant.",    "Htes-Pyrenees",  "Pyr-Orient.",    "Bas-Rhin",
+    "Haut-Rhin",      "Rhone",          "Haute-Saone",    "Saone-et-Loire",
+    "Sarthe",         "Savoie",         "Haute-Savoie",   "Paris",
+    "Seine-Marit.",   "Seine-et-Marne", "Yvelines",       "Deux-Sevres",
+    "Somme",          "Tarn",           "Tarn-et-Gar.",   "Var",
+    "Vaucluse",       "Vendee",         "Vienne",         "Haute-Vienne",
+    "Vosges",         "Yonne",          "T. de Belfort",  "Essonne",
+    "Hts-de-Seine",   "Seine-St-Denis", "Val-de-Marne",   "Val-d'Oise"
+};
+
+static const char *const kInptFleets[10] = {
+    "Special",      "Defense",      "ANTARES",      "Securite pub",
+    "DOPC",         "PAF",          "CRS",          "DRPP",
+    "DCPJ",         "CORAIL NG"
+};
+
+static const char *lookupAntaresVehicle(uint8_t ss)
+{
+    switch (ss) {
+        case 13: return "Cmdt SAMU/PC";
+        case 14: return "Logist. SAMU";
+        case 15: return "SAMU/SMUR";
+        case 16: return "SAMU Autorite";
+        case 17: return "BMPM/COSSIM";
+        case 18: return "CODIS/COGIC";
+        case 19: return "Avion/Helico";
+        case 20: return "VSAB/VSAV";
+        case 21: return "VAMUR/AR";
+        case 22: return "VLM";
+        case 23: return "CYNO";
+        case 24: return "VSRL";
+        case 25: return "VSRM";
+        case 26: return "VSRS";
+        case 27: return "VIMP/GRIMP";
+        case 30: return "VPI";
+        case 31: return "FPTL";
+        case 32: return "FPT";
+        case 33: return "FPTSR";
+        case 34: return "CCRM";
+        case 35: return "CCRS";
+        case 36: return "FMOGP";
+        case 37: return "FPD/CD";
+        case 38: return "FTEX";
+        case 39: return "FLTEX";
+        case 40: return "FMTEX";
+        case 41: return "VPO";
+        case 42: return "CDHR";
+        case 50: return "CCFL";
+        case 51: return "CCFM";
+        case 52: return "CCFS";
+        case 53: return "UFR";
+        case 54: return "Gr. Ravit.";
+        case 60: return "EP 18";
+        case 61: return "EP 24";
+        case 62: return "EP 30";
+        case 63: return "Autre echelle";
+        case 64: return "CBEA";
+        case 70: return "Camion Grue";
+        case 71: return "VCH";
+        case 72: return "VR";
+        case 73: return "VSD";
+        case 74: return "VAR";
+        case 75: return "FEV";
+        case 76: return "VAT";
+        case 77: return "VPCE";
+        case 78: return "VPL";
+        case 79: return "Bateau";
+        case 81: return "VL Off.Rens";
+        case 82: return "VLHR Ch.Col";
+        case 83: return "VTP";
+        case 84: return "VTU";
+        case 88: return "CDT BMPM";
+        case 89: return "CDT SIS";
+        case 90: return "Fixe";
+        case 91: return "SAIP";
+        case 92: return "Port. SAMU";
+        case 93:
+        case 94:
+        case 95: return "Portatif";
+        case 96: return "Aut. TKG210";
+        case 97: return "Repeteur fixe";
+        case 98: return "Maintenance";
+        case 99: return "Occasionnel";
+        default: return NULL;
+    }
+}
+
+static bool isAsciiDigit(char c)
+{
+    return (c >= '0' && c <= '9');
+}
+
+bool tetrapol_decodeRfsi(const char *caller, tetrapolRfsiInfo_t *out)
+{
+    if (out == NULL)
+        return false;
+    memset(out, 0, sizeof(*out));
+    if (caller == NULL || strlen(caller) < 12u)
+        return false;
+    if (caller[3] != '-' || caller[5] != '-' || caller[8] != '-')
+        return false;
+    if (!isAsciiDigit(caller[0]) || !isAsciiDigit(caller[1]) ||
+        !isAsciiDigit(caller[2]) || !isAsciiDigit(caller[4]) ||
+        !isAsciiDigit(caller[6]) || !isAsciiDigit(caller[7]) ||
+        !isAsciiDigit(caller[9]) || !isAsciiDigit(caller[10]) ||
+        !isAsciiDigit(caller[11]))
+        return false;
+
+    uint16_t rrr = (uint16_t)((caller[0] - '0') * 100 +
+                              (caller[1] - '0') * 10 +
+                              (caller[2] - '0'));
+    uint8_t  f   = (uint8_t)(caller[4] - '0');
+    uint8_t  ss  = (uint8_t)((caller[6] - '0') * 10 + (caller[7] - '0'));
+
+    out->valid   = true;
+    out->rrr     = rrr;
+    out->fleetId = f;
+    out->ss      = ss;
+    out->unit[0] = caller[9];
+    out->unit[1] = caller[10];
+    out->unit[2] = caller[11];
+    out->unit[3] = '\0';
+
+    /* Department lookup */
+    if (rrr == 0u) {
+        snprintf(out->deptCode, sizeof(out->deptCode), "00");
+        snprintf(out->dept, sizeof(out->dept), "Interdept.");
+    } else if (rrr == 2u) {
+        snprintf(out->deptCode, sizeof(out->deptCode), "NAT");
+        snprintf(out->dept, sizeof(out->dept), "Nat. ANTARES");
+    } else if (rrr == 9u) {
+        snprintf(out->deptCode, sizeof(out->deptCode), "00");
+        snprintf(out->dept, sizeof(out->dept), "CORG");
+    } else if (rrr == 201u) {
+        snprintf(out->deptCode, sizeof(out->deptCode), "2A");
+        snprintf(out->dept, sizeof(out->dept), "2A Corse Sud");
+    } else if (rrr == 202u) {
+        snprintf(out->deptCode, sizeof(out->deptCode), "2B");
+        snprintf(out->dept, sizeof(out->dept), "2B Hte-Corse");
+    } else if (rrr == 971u) {
+        snprintf(out->deptCode, sizeof(out->deptCode), "971");
+        snprintf(out->dept, sizeof(out->dept), "971 Guadeloupe");
+    } else if (rrr == 972u) {
+        snprintf(out->deptCode, sizeof(out->deptCode), "972");
+        snprintf(out->dept, sizeof(out->dept), "972 Martinique");
+    } else if (rrr == 973u) {
+        snprintf(out->deptCode, sizeof(out->deptCode), "973");
+        snprintf(out->dept, sizeof(out->dept), "973 Guyane");
+    } else if (rrr == 974u) {
+        snprintf(out->deptCode, sizeof(out->deptCode), "974");
+        snprintf(out->dept, sizeof(out->dept), "974 Reunion");
+    } else if (rrr == 976u) {
+        snprintf(out->deptCode, sizeof(out->deptCode), "976");
+        snprintf(out->dept, sizeof(out->dept), "976 Mayotte");
+    } else if (rrr >= 10u && rrr <= 950u && (rrr % 10u) == 0u && rrr != 200u) {
+        uint8_t d = (uint8_t)(rrr / 10u);
+        snprintf(out->deptCode, sizeof(out->deptCode), "%02u", (unsigned)d);
+        snprintf(out->dept, sizeof(out->dept), "%02u %s",
+                 (unsigned)d, kInptDepts[d]);
+    } else {
+        snprintf(out->deptCode, sizeof(out->deptCode), "%03u", (unsigned)rrr);
+        snprintf(out->dept, sizeof(out->dept), "Dept %03u", (unsigned)rrr);
+    }
+
+    /* Fleet lookup */
+    snprintf(out->fleet, sizeof(out->fleet), "%s",
+             (f < 10u) ? kInptFleets[f] : "Flotte ?");
+
+    /* Vehicle / subgroup lookup */
+    const char *veh = lookupAntaresVehicle(ss);
+    if (veh != NULL)
+        snprintf(out->vehicle, sizeof(out->vehicle), "%s", veh);
+    else
+        snprintf(out->vehicle, sizeof(out->vehicle), "S/gr %02u", (unsigned)ss);
+
+    return true;
 }
 
 #endif /* CONFIG_TETRAPOL */
