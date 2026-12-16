@@ -335,6 +335,24 @@ void tetrapol_rpcelpDecode(tetrapolRpcelp_t *st,
         else if (v < -32768.0f)
             v = -32768.0f;
         pcmOut[i] = (int16_t)v;
+        st->lastPcm[i] = (int16_t)v;
+    }
+}
+
+void tetrapol_rpcelpConceal(tetrapolRpcelp_t *st,
+                            int16_t pcmOut[TETRAPOL_FRAME_SAMPLES],
+                            uint8_t lostRun)
+{
+    if (st == NULL || pcmOut == NULL)
+        return;
+    static const float decayTbl[5] = { 1.0f, 0.85f, 0.68f, 0.48f, 0.28f };
+    float g = (lostRun < 5u) ? decayTbl[lostRun] : 0.0f;
+    for (int i = 0; i < (int)TETRAPOL_FRAME_SAMPLES; i++) {
+        int32_t v = (int32_t)((float)st->lastPcm[i] * g);
+        if (v > 32767) v = 32767;
+        if (v < -32768) v = -32768;
+        pcmOut[i] = (int16_t)v;
+        st->lastPcm[i] = (int16_t)v;
     }
 }
 

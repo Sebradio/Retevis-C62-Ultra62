@@ -1114,19 +1114,18 @@ static bool _ui_freq_check_limits(freq_t freq)
     const hwInfo_t* hwinfo = platform_getHwInfo();
     if(hwinfo->vhf_band)
     {
-        // hwInfo_t frequencies are in MHz; AM aviation RX opens 108-137 MHz
-        freq_t vhfLo = (state.channel.mode == OPMODE_AM)
-                           ? 108000000u
-                           : (hwinfo->vhf_minFreq * 1000000u);
+        // Wide RX VHF: 108-174 MHz (TX remains hardware-guarded to 137-174 MHz)
+        freq_t vhfLo = 108000000u;
         if(freq >= vhfLo &&
            freq <= (hwinfo->vhf_maxFreq * 1000000u))
         valid = true;
     }
     if(hwinfo->uhf_band)
     {
-        // hwInfo_t frequencies are in MHz
-        if(freq >= (hwinfo->uhf_minFreq * 1000000) &&
-           freq <= (hwinfo->uhf_maxFreq * 1000000))
+        // Wide RX UHF: 370-480 MHz (TX remains hardware-guarded to 400-480 MHz)
+        freq_t uhfLo = 370000000u;
+        if(freq >= uhfLo &&
+           freq <= (hwinfo->uhf_maxFreq * 1000000u))
         valid = true;
     }
     return valid;
@@ -4214,13 +4213,15 @@ static void _ui_scanHopVfo(bool *sync_rtx)
     freq_t rx = state.channel.rx_frequency;
     int32_t shift = (int32_t)(state.channel.tx_frequency - rx);
     freq_t step = freq_steps[state.step_index];
-    freq_t lo = hw->uhf_minFreq * 1000000u;
+    freq_t lo = (rx < 400000000u && rx >= 370000000u) ? 370000000u
+                                                    : (hw->uhf_minFreq * 1000000u);
     freq_t hi = hw->uhf_maxFreq * 1000000u;
 
     if(hw->vhf_band && (rx <= hw->vhf_maxFreq * 1000000u))
     {
-        lo = (state.channel.mode == OPMODE_AM) ? 108000000u
-                                               : (hw->vhf_minFreq * 1000000u);
+        lo = (state.channel.mode == OPMODE_AM || rx < 137000000u)
+                 ? 108000000u
+                 : (hw->vhf_minFreq * 1000000u);
         hi = hw->vhf_maxFreq * 1000000u;
     }
 
@@ -7686,8 +7687,8 @@ static void _ui_cheditStepField(uint8_t field, int step)
     {
         case CHEDIT_F_MODE:
         {
-            uint8_t modes[10];
-            uint8_t n = ui_modesBuiltIn(modes, 10);
+            uint8_t modes[16];
+            uint8_t n = ui_modesBuiltIn(modes, 16);
             if(n == 0)
                 return;
             uint8_t cur = 0;

@@ -23,8 +23,8 @@
 #define HALF_SAMPLES    1440u
 #define SETTLE_SAMPLES  3840u /* 80 ms at 48 kHz after retune */
 #define PCM_FIFO_SLOTS  12u
-#define PCM_PREFILL     2u
-#define SPK_IDLE_MS     260u
+#define PCM_PREFILL     3u    /* 60 ms prebuffer for smooth speech */
+#define SPK_IDLE_MS     500u  /* Keep speaker open across short pauses */
 
 #ifdef CONFIG_TETRAPOL_SECTION
 #define TP_DMA_ATTR __attribute__((section(CONFIG_TETRAPOL_SECTION), aligned(4)))
@@ -265,14 +265,20 @@ void OpMode_TETRAPOL::stopSampling()
 
 void OpMode_TETRAPOL::update(rtxStatus_t *const status, const bool newCfg)
 {
-    /* Detect user-initiated frequency change (new VFO/channel tune) */
-    if (homeFreq == 0 || (newCfg && status->rxFrequency != curFreq)) {
+    /* Detect user-initiated frequency change (compare against homeFreq, NOT curFreq,
+     * so routine UI config syncs never abort an active CCH->TCH followed call!) */
+    if (homeFreq == 0 || (newCfg && status->rxFrequency != homeFreq)) {
         homeFreq      = status->rxFrequency;
         curFreq       = homeFreq;
         following     = false;
         settleSamples = SETTLE_SAMPLES;
         spkFlush();
         tetrapol_reset(homeFreq);
+    } else if (newCfg && following && curFreq != 0 &&
+               status->rxFrequency != curFreq) {
+        /* UI re-sent homeFreq while following TCH: keep hardware tuned on curFreq */
+        status->rxFrequency = curFreq;
+        radio_updateConfiguration();
     }
 
     if (status->opStatus != RX) {

@@ -126,8 +126,9 @@ uint8_t tetrapol_cycleBandPlan(void);
 void    tetrapol_skipCurrentCall(void);
 void    tetrapol_clearHistory(void);
 
-/* Convert channel_id to Hz using current band plan */
+/* Convert channel_id <-> Hz using current band plan */
 uint32_t tetrapol_channelToFreq(uint16_t channelId, uint8_t plan);
+uint16_t tetrapol_freqToChannel(uint32_t freqHz, uint8_t plan);
 
 /* Thread-safe status & event history access */
 void tetrapol_getStatus(tetrapolStatus_t *out);
@@ -142,12 +143,16 @@ typedef struct {
     float agcPeaks[25];
     uint8_t agcPos;
     float agcGain;
+    int16_t lastPcm[TETRAPOL_FRAME_SAMPLES];
 } tetrapolRpcelp_t;
 
 void tetrapol_rpcelpReset(tetrapolRpcelp_t *st);
 void tetrapol_rpcelpDecode(tetrapolRpcelp_t *st,
                            const uint8_t voiceBits[120],
                            int16_t pcmOut[TETRAPOL_FRAME_SAMPLES]);
+void tetrapol_rpcelpConceal(tetrapolRpcelp_t *st,
+                            int16_t pcmOut[TETRAPOL_FRAME_SAMPLES],
+                            uint8_t lostRun);
 
 #ifdef __cplusplus
 }

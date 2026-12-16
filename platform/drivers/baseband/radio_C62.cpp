@@ -285,7 +285,13 @@ static void applyM17Fields(bool transmit)
                             (uint16_t)(0x1000u | (uint16_t)dev));
         }
     } else {
-        BK4819_writeReg(&c62_bk4819, BK4819_REG_43, c62_rx_reg43);
+        uint16_t r43 = c62_rx_reg43;
+#ifdef CONFIG_TETRAPOL
+        /* 12.5 kHz narrow RF filter (3.75 kHz / 3.0 kHz weak) for 10 kHz GMSK 8k */
+        if (radioMode == OPMODE_TETRAPOL)
+            r43 = 0x5808u;
+#endif
+        BK4819_writeReg(&c62_bk4819, BK4819_REG_43, r43);
     }
 
 #ifdef C62_TETRA_IF_DC_FILTER
@@ -297,7 +303,11 @@ static void applyM17Fields(bool transmit)
      * symbols much more than the -3pi/4 ones. The wanted signal is centred
      * on the IF, so filtering DC at the IF input does not touch it.
      */
-    if (!transmit && radioMode == OPMODE_TETRA) {
+    if (!transmit && (radioMode == OPMODE_TETRA
+#ifdef CONFIG_TETRAPOL
+                      || radioMode == OPMODE_TETRAPOL
+#endif
+                      )) {
         uint16_t value = BK4819_readReg(&c62_bk4819, BK4819_REG_7E);
         BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (value & ~0x0007) | 0x0006);
     }

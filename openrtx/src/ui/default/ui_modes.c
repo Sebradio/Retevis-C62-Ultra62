@@ -4751,9 +4751,16 @@ void _ui_drawTetrapolMain(ui_state_t *ui_state, bool memory)
                   _ui_mdInk(mdPlace), "%s", line);
     } else {
         static const char *const pl[TETRAPOL_PLAN_COUNT] = { "INPT 10k", "12.5k", "400 12k" };
-        snprintf(line, sizeof(line), "TETRAPOL %s  %s",
-                 pl[tps.bandPlan % TETRAPOL_PLAN_COUNT],
-                 tps.followEn ? "SUIVI" : "FIXE");
+        uint16_t chNum = tetrapol_freqToChannel(state.channel.rx_frequency, tps.bandPlan);
+        if (chNum > 0u)
+            snprintf(line, sizeof(line), "TPL CH%u %s %s",
+                     (unsigned)chNum,
+                     pl[tps.bandPlan % TETRAPOL_PLAN_COUNT],
+                     tps.followEn ? "SUIVI" : "FIXE");
+        else
+            snprintf(line, sizeof(line), "TETRAPOL %s  %s",
+                     pl[tps.bandPlan % TETRAPOL_PLAN_COUNT],
+                     tps.followEn ? "SUIVI" : "FIXE");
         gfx_print(l1, FONT_SIZE_6PT, TEXT_ALIGN_CENTER,
                   _ui_mdInk(mdGroup), "%s", line);
     }

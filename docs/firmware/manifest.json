@@ -1,7 +1,7 @@
 ﻿{
-    "version":  "C62 by F4JGF (v2.1.0-fr13)",
+    "version":  "C62 by F4JGF (v2.1.0-fr14)",
     "updated":  "2026-12-16",
-    "notes":  "https://github.com/Sebradio/Retevis-C62-Ultra62/releases/tag/v2.1.0-fr13",
+    "notes":  "https://github.com/Sebradio/Retevis-C62-Ultra62/releases/tag/v2.1.0-fr14",
     "burner":  {
                    "file":  "burner_venus.bin",
                    "size":  38724,
@@ -17,13 +17,13 @@
                      {
                          "id":  "full",
                          "name":  "C62 by F4JGF",
-                         "badge":  "v2.1.0-fr13",
-                         "tagline":  "TETRAPOL (RP-CELP voix + Suivi) + FM/NFM/NFM+/WFM + AUTO + DM32/UV-K1",
-                         "description":  "Édition C62 by F4JGF : nouveau mode TETRAPOL (380-400 MHz INPT 10 kHz / 12.5 kHz, GMSK 8 kbit/s, CCH/TCH/TSDU, suivi auto CCH->TCH, vocodeur vocal RP-CELP en clair, coupure auto sur appels chiffrés), FM/NFM/NFM+/WFM 86-108, mode AUTO, 3 thèmes (Classique, DM32 Dark, UV-K1 F4HWN), Motorola BP corrigé, audio TX numérique optimisé, menus AM Aviation et POCSAG.",
+                         "badge":  "v2.1.0-fr14",
+                         "tagline":  "FM/NFM/NFM+/WFM + AUTO + DM32/UV-K1 + Moto BP + Lab AM/POCSAG",
+                         "description":  "Édition C62 by F4JGF : réception VFO/canaux large bande optimisée, FM 25k/NFM 12.5k/NFM+ 6.25k/WFM 86-108 MHz, mode AUTO multi-protocoles, 3 thèmes (Classique, DM32 Dark, UV-K1 F4HWN), Motorola BP corrigé, audio TX numérique optimisé, menus AM Aviation et POCSAG.",
                          "file":  "ultra62-full.bin",
                          "address":  0,
-                         "size":  984252,
-                         "md5":  "94dd6df99686f652d0a680dee2953986"
+                         "size":  984936,
+                         "md5":  "bf10f2aaba7883df3fc3761cab58f90c"
                      },
                      {
                          "id":  "novoice",

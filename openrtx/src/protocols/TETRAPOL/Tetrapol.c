@@ -57,10 +57,13 @@
 #define TSDU_D_CALL_CONNECT   0x34
 #define TSDU_D_CALL_START     0x3e
 #define TSDU_D_GROUP_ACT      0x55
+#define TSDU_D_ECH_ACT        0x56
 #define TSDU_D_GROUP_END      0x57
 #define TSDU_D_GROUP_IDLE     0x58
 #define TSDU_D_GROUP_PAGING   0x5b
 #define TSDU_D_CONNECT_DCH    0x60
+#define TSDU_D_PRIO_GRP_ACT   0x85
+#define TSDU_D_OC_ACT         0x86
 #define TSDU_D_SYSTEM_INFO    0x90
 #define TSDU_D_NEIGH_CELL     0x94
 #define TSDU_D_CALL_END       0xe2
@@ -70,9 +73,9 @@
 #define IEI_KEY_OF_CALL       0x81
 
 /* Follow timeouts (ms) */
-#define FOLLOW_NO_VOICE_MS    2600u
-#define FOLLOW_VOICE_HANG_MS  1800u
-#define VOICE_ACTIVE_HANG_MS  450u
+#define FOLLOW_NO_VOICE_MS    4500u
+#define FOLLOW_VOICE_HANG_MS  6000u
+#define VOICE_ACTIVE_HANG_MS  650u
 
 /* =========================================================================
  * PAS 0001-2 exact tables (scrambling, UHF diff precoding, interleavers)
@@ -203,6 +206,8 @@ typedef struct {
     float    lpfHist[7];
     uint8_t  lpfPos;
     float    dcEst;
+    float    envMax;
+    float    envMin;
     float    prevFilt;
     float    bitPhase;      /* 0.0 .. 6.0 */
     float    spb;           /* samples per bit ~ 6.0 */
@@ -232,6 +237,9 @@ typedef struct {
 
     /* Follow / call tracking */
     bool     isFollowTch;
+    bool     forcedScrMode;
+    uint8_t  voiceLostRun;
+    uint8_t  endConfirm;
     uint32_t followStartMs;
     uint32_t lastVoiceFrameMs;
     uint32_t lastTsduMs;
@@ -685,6 +693,24 @@ uint32_t tetrapol_channelToFreq(uint16_t channelId, uint8_t plan)
     }
 }
 
+uint16_t tetrapol_freqToChannel(uint32_t freqHz, uint8_t plan)
+{
+    uint32_t base, step;
+    switch (plan) {
+        case TETRAPOL_PLAN_UHF_12K5:
+            base = 368640000u; step = 12500u; break;
+        case TETRAPOL_PLAN_400_12K5:
+            base = 400000000u; step = 12500u; break;
+        case TETRAPOL_PLAN_INPT_10K:
+        default:
+            base = 368645000u; step = 10000u; break;
+    }
+    if (freqHz < base)
+        return 0u;
+    uint32_t ch = (freqHz - base + (step / 2u)) / step;
+    return (ch <= 4095u) ? (uint16_t)ch : 0u;
+}
+
 static bool isValidFollowFreq(uint32_t hz)
 {
     return (hz >= 370000000u && hz <= 480000000u) ||
@@ -784,7 +810,10 @@ static void handleTsdu(const uint8_t *data, int len, uint32_t nowMs)
             break;
         }
 
-        case TSDU_D_GROUP_ACT: {
+        case TSDU_D_GROUP_ACT:
+        case TSDU_D_ECH_ACT:
+        case TSDU_D_PRIO_GRP_ACT:
+        case TSDU_D_OC_ACT: {
             if (len < 9)
                 break;
             uint16_t grpId   = (uint16_t)getBitsMsb(12, data + 1, 4);
@@ -792,7 +821,8 @@ static void handleTsdu(const uint8_t *data, int len, uint32_t nowMs)
             uint8_t  dScr    = data[7] & 0x7Fu;
             uint8_t  keyRef  = data[8];
             uint8_t  keyIdx  = keyRef & 0x0Fu;
-            bool     enc     = (keyIdx != 0u);
+            /* key_index 0 = clear, 15 = SwMI-decided (treat as clear until TCH says otherwise) */
+            bool     enc     = (keyIdx != 0u && keyIdx != 15u);
             uint32_t tchHz   = tetrapol_channelToFreq(chanId, tp.status.bandPlan);
 
             tp.status.activeGroup   = grpId;
@@ -975,12 +1005,16 @@ static void handleHdlcBytes(const uint8_t *raw, int nbits, uint32_t nowMs)
     if (cmd == HDLC_CMD_UI_VCH) {
         uint8_t vchCodop = p[0];
         if (vchCodop == VCH_D_CHAN_FREE) {
-            tp.status.voiceActive = false;
-            if (tp.isFollowTch) {
-                tp.followReq.active     = false;
-                tp.followReq.returnHome = true;
+            tp.endConfirm++;
+            if (tp.endConfirm >= 2u) {
+                tp.status.voiceActive = false;
+                if (tp.isFollowTch) {
+                    tp.followReq.active     = false;
+                    tp.followReq.returnHome = true;
+                }
             }
         } else if (vchCodop == VCH_D_START_SPCH) {
+            tp.endConfirm = 0u;
             tp.status.lastActivityMs = nowMs;
             if (!tp.status.encrypted)
                 snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo), "PAROLE TCH");
@@ -1134,9 +1168,22 @@ static void processPhyFrame(const uint8_t frData[TP_DATA_LEN], uint32_t nowMs)
 
     if (fr.broken != 0) {
         tp.status.badFrames++;
-        /* If locked SCR suddenly fails many frames in a row on a TCH, re-detect */
-        if (tp.scr >= 0 && tp.status.badFrames > 20u &&
-            (tp.status.badFrames % 25u) == 0u && !tp.status.voiceActive) {
+        /* Packet Loss Concealment: smoothly bridge 1..4 broken voice frames
+         * instead of injecting harsh silence dropouts mid-word! */
+        if (tp.status.voiceActive && !tp.status.encrypted && tp.voiceLostRun < 4u) {
+            tp.voiceLostRun++;
+            int16_t pcm[TETRAPOL_FRAME_SAMPLES];
+            tetrapol_rpcelpConceal(&tp.rpcelp, pcm, tp.voiceLostRun);
+            tetrapolAudioCb_t cb = tpAudioCb;
+            if (cb != NULL) {
+                pthread_mutex_unlock(&tpMutex);
+                cb(pcm);
+                pthread_mutex_lock(&tpMutex);
+            }
+        }
+        /* Only re-detect SCR if NOT locked via CCH grant and NOT in active speech */
+        if (tp.scr >= 0 && !tp.forcedScrMode && !tp.status.voiceActive &&
+            tp.status.badFrames > 40u && (tp.status.badFrames % 40u) == 0u) {
             tp.scr = -1;
             tp.status.scr = -1;
             memset(tp.scrStat, 0, sizeof(tp.scrStat));
@@ -1149,6 +1196,8 @@ static void processPhyFrame(const uint8_t frData[TP_DATA_LEN], uint32_t nowMs)
 
     if (fr.frType == TP_FT_VOICE) {
         tp.status.voiceFrames++;
+        tp.voiceLostRun = 0u;
+        tp.endConfirm   = 0u;
         tp.lastVoiceFrameMs = nowMs;
         tp.status.lastVoiceMs = nowMs;
         tp.status.lastActivityMs = nowMs;
@@ -1244,18 +1293,20 @@ static int nextFrame(uint8_t out152[TP_DATA_LEN])
     if (tp.bitEnd - tp.bitBegin < TP_FRAME_LEN)
         return 0;
 
-    if (cmpSync(&tp.bitBuf[tp.bitBegin], tp.inverted) == 0) {
+    /* Stay locked with <= 1 bit error in the 7-bit sync word (prevents fading drops) */
+    int curErr = cmpSync(&tp.bitBuf[tp.bitBegin], tp.inverted);
+    if (curErr <= 1) {
         extractDiffFrame(out152);
-        if (tp.syncErrs > 0)
+        if (curErr == 0 && tp.syncErrs > 0)
             tp.syncErrs--;
         return 1;
     }
 
-    if (tp.syncErrs > 6)
+    if (tp.syncErrs > 15)
         return -1;
 
-    /* Slip recovery within +/-16 bits */
-    int maxSlip = 16;
+    /* Slip recovery within +/-8 bits */
+    int maxSlip = 8;
     int bestPos = -1;
     int bestErr = 99;
     int maxEnd  = tp.bitEnd - TP_FRAME_LEN - TP_HDR_LEN;
@@ -1286,16 +1337,18 @@ static int nextFrame(uint8_t out152[TP_DATA_LEN])
     }
 
     if (bestPos < 0 || bestErr > 2) {
-        tp.syncErrs = 2 * tp.syncErrs + 2;
-        if (tp.syncErrs > 10)
+        tp.syncErrs += 1;
+        if (tp.syncErrs > 15)
             return -1;
-        /* Keep nominal position and try frame anyway */
+        /* Keep nominal position across short fade */
         extractDiffFrame(out152);
         return 1;
     }
 
-    if (bestErr > 0)
-        tp.syncErrs += 2;
+    if (bestErr > 1)
+        tp.syncErrs += 1;
+    else if (tp.syncErrs > 0)
+        tp.syncErrs--;
     tp.bitBegin = bestPos;
     extractDiffFrame(out152);
     return 1;
@@ -1380,6 +1433,8 @@ void tetrapol_reset(uint32_t homeFreqHz)
     tp.lpfPos      = 0;
     memset(tp.lpfHist, 0, sizeof(tp.lpfHist));
     tp.dcEst       = 0.0f;
+    tp.envMax      = 0.0f;
+    tp.envMin      = 0.0f;
     tp.prevFilt    = 0.0f;
     tp.bitPhase    = 0.0f;
     tp.spb         = 6.0f;
@@ -1392,6 +1447,9 @@ void tetrapol_reset(uint32_t homeFreqHz)
     tp.isUhf       = (homeFreqHz >= 300000000u);
     tp.scr         = -1;
     tp.scrGuess    = 0;
+    tp.forcedScrMode = false;
+    tp.voiceLostRun  = 0u;
+    tp.endConfirm    = 0u;
     memset(tp.scrStat, 0, sizeof(tp.scrStat));
     dfReset(&tp.dfMain);
     dfReset(&tp.dfVch);
@@ -1419,6 +1477,8 @@ void tetrapol_retuneReset(uint32_t tunedFreqHz, int forcedScr, bool isFollowTch)
     tp.lpfPos      = 0;
     memset(tp.lpfHist, 0, sizeof(tp.lpfHist));
     tp.dcEst       = 0.0f;
+    tp.envMax      = 0.0f;
+    tp.envMin      = 0.0f;
     tp.prevFilt    = 0.0f;
     tp.bitPhase    = 0.0f;
     tp.spb         = 6.0f;
@@ -1427,15 +1487,19 @@ void tetrapol_retuneReset(uint32_t tunedFreqHz, int forcedScr, bool isFollowTch)
     tp.hasSync     = false;
     tp.syncErrs    = 0;
     tp.isUhf       = (tunedFreqHz >= 300000000u);
+    tp.voiceLostRun = 0u;
+    tp.endConfirm   = 0u;
     memset(tp.scrStat, 0, sizeof(tp.scrStat));
     if (forcedScr >= 0 && forcedScr < 128) {
-        tp.scr        = forcedScr;
-        tp.scrGuess   = forcedScr;
-        tp.status.scr = (int8_t)forcedScr;
+        tp.scr           = forcedScr;
+        tp.scrGuess      = forcedScr;
+        tp.forcedScrMode = true;
+        tp.status.scr    = (int8_t)forcedScr;
     } else {
-        tp.scr        = -1;
-        tp.scrGuess   = 0;
-        tp.status.scr = -1;
+        tp.scr           = -1;
+        tp.scrGuess      = 0;
+        tp.forcedScrMode = false;
+        tp.status.scr    = -1;
     }
     dfReset(&tp.dfMain);
     dfReset(&tp.dfVch);
@@ -1490,16 +1554,23 @@ void tetrapol_processSamples(const int16_t *samples, size_t len, uint32_t nowMs)
         }
         tp.lpfPos = (uint8_t)((tp.lpfPos + 1u) % 7u);
 
-        /* Slow adaptive DC tracker (safe for GMSK runs) */
-        tp.dcEst += 0.0015f * (y - tp.dcEst);
+        /* Min/max envelope DC tracker: stays centered across long GMSK runs
+         * and absorbs +/-1.5 kHz XTAL frequency offset cleanly. */
+        if (y > tp.envMax) tp.envMax = y;
+        else               tp.envMax -= 0.0020f * (tp.envMax - y);
+        if (y < tp.envMin) tp.envMin = y;
+        else               tp.envMin += 0.0020f * (y - tp.envMin);
+        tp.dcEst += 0.02f * (0.5f * (tp.envMax + tp.envMin) - tp.dcEst);
         float s = y - tp.dcEst;
+        float span = tp.envMax - tp.envMin;
 
-        /* Zero-crossing timing PLL: sample at bitPhase == spb (mid-symbol),
-         * so ideal symbol transitions land at bitPhase == 0.5 * spb (3.0). */
+        /* Smooth zero-crossing timing PLL (nudge only on clean transitions) */
         bool sign = (s >= 0.0f);
         if (sign != tp.prevSign) {
-            float err = (0.5f * tp.spb) - tp.bitPhase;
-            tp.bitPhase += 0.15f * err;
+            if (fabsf(s - tp.prevFilt) > 0.08f * span) {
+                float err = (0.5f * tp.spb) - tp.bitPhase;
+                tp.bitPhase += 0.07f * err;
+            }
             tp.prevSign = sign;
         }
 

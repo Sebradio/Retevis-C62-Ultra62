@@ -52,7 +52,7 @@ const DEFAULT_MANIFEST = {
       badge: 'Recommandé',
       tagline: 'Tous Modes + Voix Numérique + TX + 3 Thèmes',
       description:
-        'FM/NFM/NFM+/WFM (86-108), AM Avia (labo), Mode AUTO, TETRAPOL (CCH/TCH + RP-CELP voix), POCSAG, DMR (+ Motorola BP), TETRA, P25, D-STAR, YSF, NXDN, M17, APRS, Zones & Scan.',
+        'FM/NFM/NFM+/WFM (86-108), AM Avia (labo), Mode AUTO, POCSAG, DMR (+ Motorola BP), TETRA, P25, D-STAR, YSF, NXDN, M17, APRS, Zones & Scan.',
       file: 'ultra62-full.bin',
       address: FLASH_ADDR.FIRMWARE,
       size: null,
