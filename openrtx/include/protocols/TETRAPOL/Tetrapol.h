@@ -49,6 +49,7 @@ typedef struct {
     uint8_t  rswId;
     uint8_t  scr;
     uint32_t tickMs;
+    char     caller[16]; /* RFSI (RRR-F-SS-III) or TTI if known */
 } tetrapolEvent_t;
 
 typedef struct {
@@ -78,6 +79,7 @@ typedef struct {
     uint16_t cellBn;
     uint16_t activeGroup;
     uint16_t activeChannel;
+    uint16_t activeTti;
     uint32_t homeFreqHz;
     uint32_t activeFreqHz;
     uint32_t goodFrames;
@@ -90,6 +92,7 @@ typedef struct {
     uint8_t  nNeighbours;
     tetrapolNeighbour_t neighbours[TETRAPOL_MAX_NEIGHBOURS];
     uint8_t  historyCount;
+    char     lastCaller[16]; /* Active/last caller RFSI (RRR-F-SS-III) or TTI */
     char     lastInfo[36];
 } tetrapolStatus_t;
 

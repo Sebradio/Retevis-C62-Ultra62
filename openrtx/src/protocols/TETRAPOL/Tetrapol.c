@@ -53,6 +53,7 @@
 /* TSDU codops (PAS 0001-3-2) */
 #define TSDU_D_RELEASE        0x0c
 #define TSDU_D_RETURN         0x10
+#define TSDU_D_REG_ACK        0x22
 #define TSDU_D_CALL_SETUP     0x32
 #define TSDU_D_CALL_CONNECT   0x34
 #define TSDU_D_CALL_START     0x3e
@@ -61,14 +62,17 @@
 #define TSDU_D_GROUP_END      0x57
 #define TSDU_D_GROUP_IDLE     0x58
 #define TSDU_D_GROUP_PAGING   0x5b
+#define TSDU_D_CRISIS_NOTIF   0x5d
 #define TSDU_D_CONNECT_DCH    0x60
 #define TSDU_D_PRIO_GRP_ACT   0x85
 #define TSDU_D_OC_ACT         0x86
 #define TSDU_D_SYSTEM_INFO    0x90
 #define TSDU_D_NEIGH_CELL     0x94
+#define TSDU_D_ADD_PARTIC     0x96
 #define TSDU_D_CALL_END       0xe2
 
 /* IEIs */
+#define IEI_TTI               0x05
 #define IEI_KEY_REFERENCE     0x80
 #define IEI_KEY_OF_CALL       0x81
 
@@ -740,9 +744,43 @@ static void pushHistory(uint8_t kind, bool encrypted, uint16_t groupId,
     e->rswId     = tp.status.rswId;
     e->scr       = scr;
     e->tickMs    = nowMs;
+    snprintf(e->caller, sizeof(e->caller), "%s", tp.status.lastCaller);
     if (tp.histCount < TETRAPOL_HISTORY_SIZE)
         tp.histCount++;
     tp.status.historyCount = tp.histCount;
+}
+
+/* Decode PAS 0001-3-2 RFSI (RRR-F-SS-III) or PABX caller identity */
+static bool decodeCallerAddr(const uint8_t *d, int avail, char out[16])
+{
+    if (avail < 1 || d == NULL || out == NULL)
+        return false;
+    uint8_t cna = (uint8_t)getBitsMsb(3, d, 1);
+    if (cna == 1u && avail >= 5) {
+        /* ADDRESS_CNA_RFSI: 9 nibbles starting at bit 4 -> RRR-F-SS-III */
+        uint8_t n[9];
+        for (int i = 0; i < 9; ++i)
+            n[i] = (uint8_t)getBitsMsb(4, d, 4 + 4 * i);
+        snprintf(out, 16, "%X%X%X-%X-%X%X-%X%X%X",
+                 n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8]);
+        return true;
+    }
+    if (cna == 3u && avail >= 2) {
+        /* ADDRESS_CNA_PABX: length in low nibble of d[0], BCD digits from d[1] */
+        int cnt = (int)getBitsMsb(4, d, 4);
+        if (cnt > 12) cnt = 12;
+        if (cnt > 0 && avail >= 1 + (cnt + 1) / 2) {
+            int pos = 0;
+            for (int i = 0; i < cnt && pos < 15; ++i) {
+                uint8_t dig = (uint8_t)getBitsMsb(4, d, 8 + 4 * i);
+                if (dig <= 9u)
+                    out[pos++] = (char)('0' + dig);
+            }
+            out[pos] = '\0';
+            return (pos > 0);
+        }
+    }
+    return false;
 }
 
 static void decodeCellId1(const uint8_t *d, uint8_t *bsOut, uint8_t *rswOut)
@@ -831,6 +869,16 @@ static void handleTsdu(const uint8_t *data, int len, uint32_t nowMs)
 
             if (enc)
                 tp.status.encSkipped++;
+
+            if (len >= 12 && data[9] == IEI_TTI) {
+                uint16_t tti = (uint16_t)getBitsMsb(12, &data[10], 4);
+                if (tti != 0u && tti != 0x0FFFu) {
+                    tp.status.activeTti = tti;
+                    if (tp.status.lastCaller[0] == '\0')
+                        snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller),
+                                 "TTI %u", (unsigned)tti);
+                }
+            }
 
             snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo),
                      "GRP %u CH%u %s",
@@ -970,6 +1018,52 @@ static void handleTsdu(const uint8_t *data, int len, uint32_t nowMs)
             break;
         }
 
+        case TSDU_D_CALL_SETUP: {
+            char caller[16];
+            if (len >= 6 && decodeCallerAddr(data + 1, len - 1, caller)) {
+                snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller), "%s", caller);
+                snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo), "ID %s", caller);
+                pushHistory(TETRAPOL_EVT_VOICE, tp.status.encrypted,
+                            tp.status.activeGroup, tp.status.activeChannel,
+                            tp.status.activeFreqHz,
+                            (uint8_t)(tp.scr >= 0 ? tp.scr : 0), nowMs);
+            }
+            break;
+        }
+
+        case TSDU_D_ADD_PARTIC: {
+            char caller[16];
+            if (len >= 7 && decodeCallerAddr(data + 2, len - 2, caller)) {
+                snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller), "%s", caller);
+                snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo), "ID %s", caller);
+                pushHistory(TETRAPOL_EVT_VOICE, tp.status.encrypted,
+                            tp.status.activeGroup, tp.status.activeChannel,
+                            tp.status.activeFreqHz,
+                            (uint8_t)(tp.scr >= 0 ? tp.scr : 0), nowMs);
+            }
+            break;
+        }
+
+        case TSDU_D_CRISIS_NOTIF: {
+            char caller[16];
+            if (len >= 6 && decodeCallerAddr(data + 1, len - 1, caller)) {
+                snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller), "%s", caller);
+                snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo), "URG %s", caller);
+            }
+            break;
+        }
+
+        case TSDU_D_REG_ACK: {
+            char caller[16];
+            if (len >= 14 && decodeCallerAddr(data + 4, len - 4, caller)) {
+                uint16_t grpId = (uint16_t)getBitsMsb(12, data + 12, 0);
+                snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller), "%s", caller);
+                snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo),
+                         "REG %s G%u", caller, (unsigned)grpId);
+            }
+            break;
+        }
+
         case TSDU_D_CONNECT_DCH: {
             if (len >= 6) {
                 uint16_t chId = (uint16_t)getBitsMsb(12, data + 2, 4);
@@ -1026,21 +1120,61 @@ static void handleHdlcBytes(const uint8_t *raw, int nbits, uint32_t nowMs)
     if (cmd == HDLC_CMD_UI_CD)
         return;
 
+    /* Capture non-broadcast HDLC TTI address if present (addr: z=bit0, y=bits1..3, x=bits4..15) */
+    uint8_t addrY = (uint8_t)getBitsMsb(3, raw, 1);
+    uint16_t addrX = (uint16_t)getBitsMsb(12, raw, 4);
+    if (addrX != 0u && addrX != 0x0FFFu && !(addrY == 7u && addrX == 0x0FFFu))
+        tp.status.activeTti = addrX;
+
     /* Unnumbered UI (0x03/0x13) or Information (bit0 == 0) */
     bool isUi   = ((cmd & 0xefu) == HDLC_CMD_UI);
     bool isInfo = ((cmd & 0x01u) == HDLC_CMD_INFO);
     if (!isUi && !isInfo)
         return;
 
-    /* TPDU header: bit0=ext, bit1=seg, bits2..3=prio, bits4..7=tsap */
+    /* Connected Information frame TPDU (PAS 0001-3-3): 2-byte header + optional length byte */
+    if (isInfo) {
+        if (payloadBytes < 3)
+            return;
+        uint8_t ext  = (uint8_t)((p[0] >> 7) & 1u);
+        uint8_t seg  = (uint8_t)((p[0] >> 6) & 1u);
+        uint8_t dBit = (uint8_t)((p[0] >> 5) & 1u);
+        uint8_t code = (uint8_t)(p[0] & 0x1Fu);
+        if (ext == 0u && seg == 0u && dBit != 0u) {
+            int tLen = p[2];
+            const uint8_t *tPtr = p + 3;
+            int avail = payloadBytes - 3;
+            if (tLen > avail)
+                tLen = avail;
+            /* CR TPDU (code_prefix == 0x00) carries 2 extra bytes before TSDU */
+            if ((code & 0x18u) == 0x00u && tLen > 2) {
+                tPtr += 2;
+                tLen -= 2;
+            }
+            if (tLen > 0)
+                handleTsdu(tPtr, tLen, nowMs);
+        }
+        return;
+    }
+
+    /* Unnumbered UI TPDU header: bit0=ext, bit1=seg, bits2..3=prio, bits4..7=tsap */
     uint8_t hdr0 = p[0];
     uint8_t ext  = (uint8_t)((hdr0 >> 7) & 1u);
     uint8_t seg  = (uint8_t)((hdr0 >> 6) & 1u);
 
-    /* Unsegmented TPDU */
+    /* Unsegmented UI TPDU (PAS 0001-3-3 §9.5.1.2):
+     * Frames > 3 bytes carry an explicit 1-byte length at p[1] and TSDU at p+2! */
     if (ext == 0u && seg == 0u) {
-        if (payloadBytes > 1)
+        if (payloadBytes > 3) {
+            int tLen = p[1];
+            int avail = payloadBytes - 2;
+            if (tLen > avail)
+                tLen = avail;
+            if (tLen > 0)
+                handleTsdu(p + 2, tLen, nowMs);
+        } else if (payloadBytes > 1) {
             handleTsdu(p + 1, payloadBytes - 1, nowMs);
+        }
         return;
     }
 
