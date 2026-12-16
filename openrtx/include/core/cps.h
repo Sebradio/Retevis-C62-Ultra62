@@ -326,13 +326,13 @@ typedef struct
 {
     uint8_t mode;                  //< Operating mode
 
-    uint8_t bandwidth      : 2,    //< Bandwidth
+    uint8_t bandwidth      : 2,    //< Bandwidth (0=12.5k, 1=25k, 2=6.25k)
             rx_only        : 1,    //< 1 means RX-only channel
             rxDcs          : 1,    //< FM: rxTone is a DCS code index (CONFIG_DCS)
             txDcs          : 1,    //< FM: txTone is a DCS code index
             rxDcsInv       : 1,    //< FM: inverted (I) RX DCS code
             txDcsInv       : 1,    //< FM: inverted (I) TX DCS code
-            _unused        : 1;    //< Padding to 8 bits
+            scan_skip      : 1;    //< 1 = excluded from memory/zone scan
 
     uint32_t power;                //< Tx power, in mW
 

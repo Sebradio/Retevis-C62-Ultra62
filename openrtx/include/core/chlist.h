@@ -99,7 +99,8 @@ extern "C" {
 /** Filters an image can define, besides "All" */
 #define CHLIST_MAX_FILTERS 30
 
-#define CHLIST_RX_ONLY 0x01
+#define CHLIST_RX_ONLY   0x01
+#define CHLIST_SCAN_SKIP 0x02
 
 struct chlistChannel {
     uint32_t rxHz;

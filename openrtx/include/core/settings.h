@@ -103,9 +103,9 @@ typedef struct
     uint8_t txHash1750;           // # while transmitting: 0 DTMF #, 1 1750 Hz
 #endif
 #ifdef CONFIG_SETTINGS_NR_GAP
-    /* Were the AI noise reduction levels (removed): kept, unused, so that
-     * the settings stored after them stay in place */
-    uint8_t _nrReserved[2];
+    /* Reused from removed AI noise reduction gap: keeps later offsets intact */
+    int8_t  digTxDevTrim;         // Digital TX deviation trim % (-20..+20, step 5)
+    uint8_t _nrReserved1;         // Reserved
 #endif
 #ifdef CONFIG_DMR_RX
     /* Zero means show all, as for the TETRA fields */
@@ -153,7 +153,7 @@ typedef struct
              nxdnAdmit     : 2,   // NXDN TX admit: 0 always, 1 ch free, 2 RAN free
              scanHold      : 2,   // Scan carrier hold: 0=2s, 1=1s, 2=3s, 3=5s
              smeterStyle   : 1,   // S-meter style: 0=Bargraph, 1=Vintage needle
-             uiTheme       : 1;   // UI theme: 0=Classic, 1=Kenwood TS-2000
+             _uiThemeOld   : 1;   // Legacy 1-bit theme flag (replaced by uiTheme)
     /* NXDN transmission, in every build; zero means the default */
     uint8_t  nxdnTxRan;           // RAN sent + 1, 0 for RAN 1
     uint16_t nxdnTxTg;            // Talkgroup called, 0 for 1
@@ -171,7 +171,7 @@ typedef struct
              _p25Reserved  : 1;
     /* YSF, in every build; zero means the default */
     uint8_t  ysfDgId;              /* 0 = Any (DG-ID 00), 1..99 = match DG-ID */
-    uint8_t  _ysfReserved;
+    uint8_t  uiTheme;              /* 0 = Classique, 1 = DM32 Dark, 2 = UV-K1 F4HWN */
     /* P25 Phase 1 transmission, in every build; zero means the default */
     uint16_t p25TxNac;             /* TX NAC + 1, 0 for 0x293 */
     uint16_t p25TxTg;              /* TX talkgroup, 0 for 10 (Pi-Star parrot) */
@@ -285,7 +285,8 @@ static const settings_t default_settings =
     0,                            // # sends DTMF # while transmitting
 #endif
 #ifdef CONFIG_SETTINGS_NR_GAP
-    { 0 },                        // not used
+    0,                            // Digital TX deviation trim 0%
+    0,                            // Reserved
 #endif
 #ifdef CONFIG_DMR_RX
     0,                            // Both timeslots
@@ -332,7 +333,7 @@ static const settings_t default_settings =
     0,                            // P25 follow UU
     0,                            // not used
     0,                            // YSF any DG-ID
-    0,                            // not used
+    0,                            // UI theme: 0=Classique, 1=DM32 Dark, 2=UV-K1 F4HWN
     0,                            // P25 TX NAC 0x293
     0,                            // P25 TX talkgroup default
     0,                            // P25 TX radio ID default

@@ -22,7 +22,7 @@ extern "C" {
  * broadcast is muted and the channel heard, and PTT transmits on it.
  */
 
-#define BCAST_MIN_HZ 87500000u
+#define BCAST_MIN_HZ 86000000u
 #define BCAST_MAX_HZ 108000000u
 #define BCAST_STEP_HZ 100000u
 /** Stations saved on the number keys */

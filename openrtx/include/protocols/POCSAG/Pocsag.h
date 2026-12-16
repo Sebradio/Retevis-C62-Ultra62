@@ -41,6 +41,9 @@ pocsagMsg_t;
 typedef struct
 {
     uint8_t  baudMode;      /**< enum pocsagBaud (Auto / 512 / 1200 / 2400) */
+    uint8_t  polMode;       /**< 0=Auto, 1=Norm, 2=Inv                      */
+    uint8_t  fmtMode;       /**< 0=Auto, 1=Alpha, 2=Num                     */
+    bool     clearOnly;     /**< True = only clear readable messages        */
     bool     synced;        /**< True when locked on a POCSAG batch         */
     bool     inverted;      /**< True when inverted FSK polarity locked     */
     uint16_t activeBaud;    /**< Current locked baudrate (0 if searching)   */
@@ -88,6 +91,9 @@ uint8_t pocsag_cycleBaudMode(void);
  * Set RIC filter (0 = all).
  */
 void pocsag_setFilterRic(uint32_t ric);
+void pocsag_setClearOnly(bool clearOnly);
+void pocsag_setPolMode(uint8_t polMode);
+void pocsag_setFmtMode(uint8_t fmtMode);
 
 /**
  * Clear stored message history.

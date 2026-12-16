@@ -67,7 +67,6 @@
 #ifdef CONFIG_POCSAG
 #include "protocols/POCSAG/Pocsag.h"
 #endif
-#include "protocols/WEATHER/Weather.h"
 #include "core/voicePromptUtils.h"
 #include "core/beeps.h"
 #include "core/roger_beep.h"
@@ -274,6 +273,9 @@ const char *settings_items[] =
 #ifdef CONFIG_DSTAR
     "D-STAR",
 #endif
+#ifdef CONFIG_POCSAG
+    "POCSAG",
+#endif
     "Accessibility",
     "Default Settings"
 };
@@ -331,6 +333,7 @@ const char *settings_radio_items[] =
     "Noise gate",
     "Dig RX boost",
     "Dig mic gain",
+    "Dev TX num",
     "Startup snd",
     "Key beep",
     "P1 short",
@@ -511,6 +514,8 @@ const char *info_items[] =
 const char *authors[] =
 {
 #if defined(CONFIG_TETRA) || defined(CONFIG_SPLASH_LOGO)
+    "C62 Edition:",
+    "by F4JGF",
     "Ultra 62 by:",
     "RSV",
     "Super62 by:",
@@ -617,6 +622,9 @@ static const uint8_t settingsModeItems[] = { S_FM,
 #ifdef CONFIG_DSTAR
                                              S_DSTAR,
 #endif
+#ifdef CONFIG_POCSAG
+                                             S_POCSAG,
+#endif
                                            };
 static const uint8_t settingsModeOf[] = { OPMODE_FM,
                                           OPMODE_AM,
@@ -640,6 +648,9 @@ static const uint8_t settingsModeOf[] = { OPMODE_FM,
 #endif
 #ifdef CONFIG_DSTAR
                                           OPMODE_DSTAR,
+#endif
+#ifdef CONFIG_POCSAG
+                                          OPMODE_POCSAG,
 #endif
                                         };
 static const uint8_t settingsOtherItems[] = { S_RADIO, S_REPEATER,
@@ -2492,47 +2503,284 @@ static bool _ui_pocsagKeys(kbd_msg_t msg)
 }
 #endif
 
-static keyboard_t weatherPendingKey;
+/* Mode AUTO: intelligent protocol detection + lock on first valid sync */
+static bool      autoArmed      = false;
+static bool      autoLocked     = false;
+static uint8_t   autoProbeIdx   = 0;
+static uint32_t  autoFreq       = 0;
+static long long autoStepAt     = 0;
+static long long autoCarrierAt  = 0;
+static uint8_t   autoLockedMode = OPMODE_FM;
 
-static bool _ui_weatherKeys(kbd_msg_t msg, bool *sync_rtx)
+static const uint8_t autoProbeModes[] = {
+#ifdef CONFIG_DMR_RX
+    OPMODE_DMR,
+#endif
+#ifdef CONFIG_TETRA
+    OPMODE_TETRA,
+#endif
+#ifdef CONFIG_YSF
+    OPMODE_YSF,
+#endif
+#ifdef CONFIG_P25
+    OPMODE_P25,
+#endif
+#ifdef CONFIG_NXDN_RX
+    OPMODE_NXDN,
+#endif
+#ifdef CONFIG_DSTAR
+    OPMODE_DSTAR,
+#endif
+#ifdef CONFIG_M17
+    OPMODE_M17,
+#endif
+#ifdef CONFIG_POCSAG
+    OPMODE_POCSAG,
+#endif
+};
+#define AUTO_PROBE_COUNT (sizeof(autoProbeModes) / sizeof(autoProbeModes[0]))
+
+static uint32_t _ui_autoProbeDwell(uint8_t m)
 {
-    if (state.channel.mode != OPMODE_WEATHER) {
-        weatherPendingKey = 0;
-        return false;
+    switch (m) {
+        case OPMODE_TETRA:  return 360U;
+        case OPMODE_POCSAG: return 300U;
+        case OPMODE_DMR:    return 260U;
+        default:            return 230U;
     }
+}
 
-    if ((weatherPendingKey != 0) && ((msg.keys & weatherPendingKey) == 0)) {
-        keyboard_t pk = weatherPendingKey;
-        weatherPendingKey = 0;
-        if (pk == KEY_0) {
-            ui_state.last_main_state = state.ui_screen;
-            ui_state.menu_selected = 0;
-            state.ui_screen = WEATHER_LIST;
-            return true;
+static const char *_ui_autoShortName(uint8_t m)
+{
+    switch (m) {
+        case OPMODE_DMR:    return "DMR";
+        case OPMODE_TETRA:  return "TET";
+        case OPMODE_YSF:    return "YSF";
+        case OPMODE_P25:    return "P25";
+        case OPMODE_NXDN:   return "NXD";
+        case OPMODE_DSTAR:  return "DST";
+        case OPMODE_M17:    return "M17";
+        case OPMODE_POCSAG: return "POC";
+        case OPMODE_AM:     return "AM";
+        case OPMODE_FM:     return "FM";
+        default:            return "...";
+    }
+}
+
+static bool _ui_autoModeSynced(uint8_t m)
+{
+    switch (m) {
+#ifdef CONFIG_DMR_RX
+        case OPMODE_DMR: {
+            struct dmrStatus ds;
+            dmr_getStatus(&ds);
+            return ds.locked;
         }
-        if (pk == KEY_HASH) {
-            weather_clearFrames();
-            ui_toast("Trames effacees", 1000, UI_TOAST_INFO);
-            return true;
+#endif
+#ifdef CONFIG_TETRA
+        case OPMODE_TETRA: {
+            struct tetraStatus ts;
+            tetra_getStatus(&ts);
+            return ts.sync;
         }
-        if (pk == KEY_STAR) {
-            state.channel.rx_frequency = 433920000u;
-            state.channel.tx_frequency = 433920000u;
-            state.vfo_channel = state.channel;
+#endif
+#ifdef CONFIG_YSF
+        case OPMODE_YSF: {
+            struct ysfStatus ys;
+            ysf_getStatus(&ys);
+            return ys.locked;
+        }
+#endif
+#ifdef CONFIG_P25
+        case OPMODE_P25: {
+            struct p25Status ps;
+            p25_getStatus(&ps);
+            return ps.locked;
+        }
+#endif
+#ifdef CONFIG_NXDN_RX
+        case OPMODE_NXDN: {
+            struct nxdnStatus ns;
+            nxdn_getStatus(&ns);
+            return ns.locked;
+        }
+#endif
+#ifdef CONFIG_DSTAR
+        case OPMODE_DSTAR: {
+            struct dstarStatus dss;
+            dstarStatus_get(&dss);
+            return dss.lock || dss.callActive;
+        }
+#endif
+#ifdef CONFIG_M17
+        case OPMODE_M17:
+            return rtx_getCurrentStatus().lsfOk;
+#endif
+#ifdef CONFIG_POCSAG
+        case OPMODE_POCSAG: {
+            pocsagStatus_t pst;
+            pocsag_getStatus(&pst);
+            return pst.synced;
+        }
+#endif
+        default:
+            return false;
+    }
+}
+
+const char *ui_autoModeStatus(void)
+{
+    static char buf[16];
+    if (!autoArmed)
+        return NULL;
+    if (autoLocked) {
+        snprintf(buf, sizeof(buf), "AUTO*%s", _ui_autoShortName(autoLockedMode));
+        return buf;
+    }
+    if (state.channel.mode == OPMODE_AUTO)
+        return "AUTO";
+    snprintf(buf, sizeof(buf), "AUTO:%s?", _ui_autoShortName(state.channel.mode));
+    return buf;
+}
+
+static void _ui_autoModeArm(bool *sync_rtx)
+{
+    autoArmed = true;
+    autoLocked = false;
+    autoProbeIdx = 0;
+    autoFreq = state.channel.rx_frequency;
+    autoStepAt = getTick();
+    autoCarrierAt = 0;
+    if (autoFreq >= 108000000U && autoFreq <= 137000000U) {
+        autoLocked = true;
+        autoLockedMode = OPMODE_AM;
+        state.channel.mode = OPMODE_AM;
+        state.channel.bandwidth = BW_12_5;
+        state.channel.rx_only = 1;
+    } else {
+        state.channel.mode = OPMODE_AUTO;
+        state.channel.bandwidth = BW_12_5;
+        state.channel.rx_only = 1;
+    }
+    *sync_rtx = true;
+}
+
+static void _ui_autoModeTick(long long now, bool *sync_rtx)
+{
+    if (!autoArmed)
+        return;
+    if (state.ui_screen != MAIN_VFO && state.ui_screen != MAIN_MEM)
+        return;
+#ifdef CONFIG_SCAN
+    if (ui_state.scan_on)
+        return;
+#endif
+    if (state.channel.rx_frequency != autoFreq) {
+        _ui_autoModeArm(sync_rtx);
+        return;
+    }
+    if (autoLocked)
+        return;
+
+    int32_t sqlDbm = -127 + (int32_t)state.settings.sqlLevel * 3;
+    int32_t curRssi = rtx_getRssi();
+    bool carrier = (curRssi >= sqlDbm) || rtx_rxSquelchOpen();
+
+    if (state.channel.mode == OPMODE_AUTO) {
+        if (!carrier) {
+            autoCarrierAt = 0;
+            return;
+        }
+        if (autoCarrierAt == 0) {
+            autoCarrierAt = now;
+            return;
+        }
+        /* Fast hardware CTCSS/DCS check -> instant FM lock */
+        if (radio_readRxTone() != 0U) {
+            autoLocked = true;
+            autoLockedMode = OPMODE_FM;
+            state.channel.mode = OPMODE_FM;
+            state.channel.rx_only = 0;
             *sync_rtx = true;
-            ui_toast("433.920 MHz", 1000, UI_TOAST_INFO);
-            return true;
+            ui_toast("AUTO: FM (ton)", 1200, UI_TOAST_INFO);
+            return;
+        }
+        if (now - autoCarrierAt < 90LL)
+            return;
+        if (AUTO_PROBE_COUNT > 0) {
+            autoProbeIdx = 0;
+            state.channel.mode = autoProbeModes[0];
+            autoStepAt = now;
+            *sync_rtx = true;
+        } else {
+            autoLocked = true;
+            autoLockedMode = OPMODE_FM;
+            state.channel.mode = OPMODE_FM;
+            state.channel.rx_only = 0;
+            *sync_rtx = true;
+        }
+        return;
+    }
+
+    /* Currently probing autoProbeModes[autoProbeIdx] */
+    if (_ui_autoModeSynced(state.channel.mode)) {
+        autoLocked = true;
+        autoLockedMode = state.channel.mode;
+        if (state.ui_screen == MAIN_VFO
+            && autoLockedMode != OPMODE_TETRA
+            && autoLockedMode != OPMODE_POCSAG)
+            state.channel.rx_only = 0;
+        char tbuf[24];
+        snprintf(tbuf, sizeof(tbuf), "AUTO verrou: %s",
+                 _ui_autoShortName(autoLockedMode));
+        ui_toast(tbuf, 1400, UI_TOAST_INFO);
+        return;
+    }
+    if (curRssi < sqlDbm - 4) {
+        state.channel.mode = OPMODE_AUTO;
+        autoCarrierAt = 0;
+        *sync_rtx = true;
+        return;
+    }
+    if ((uint32_t)(now - autoStepAt) >= _ui_autoProbeDwell(state.channel.mode)) {
+        autoProbeIdx++;
+        if (autoProbeIdx < AUTO_PROBE_COUNT) {
+            state.channel.mode = autoProbeModes[autoProbeIdx];
+            autoStepAt = now;
+            *sync_rtx = true;
+        } else {
+            autoLocked = true;
+            autoLockedMode = OPMODE_FM;
+            state.channel.mode = OPMODE_FM;
+            if (state.ui_screen == MAIN_VFO)
+                state.channel.rx_only = 0;
+            *sync_rtx = true;
+            ui_toast("AUTO verrou: FM", 1400, UI_TOAST_INFO);
         }
     }
+}
 
-    if (msg.long_press)
-        return false;
+/* Live RX/TX duration timer for UV-K1 F4HWN theme */
+static long long rxTxTimerStart = 0;
+static uint8_t   rxTxTimerKind  = 0; /* 0=idle, 1=RX, 2=TX */
 
-    if (msg.keys & (KEY_STAR | KEY_HASH | KEY_0)) {
-        weatherPendingKey = msg.keys & (KEY_STAR | KEY_HASH | KEY_0);
-        return true;
+static void _ui_updateRxTxTimer(bool txActive, bool rxActive, long long now)
+{
+    uint8_t want = txActive ? 2U : (rxActive ? 1U : 0U);
+    if (want != rxTxTimerKind) {
+        rxTxTimerKind = want;
+        rxTxTimerStart = (want != 0U) ? now : 0;
     }
-    return false;
+}
+
+uint32_t ui_getRxTxTimerSec(bool *isTx)
+{
+    if (isTx)
+        *isTx = (rxTxTimerKind == 2U);
+    if (rxTxTimerKind == 0U || rxTxTimerStart == 0)
+        return 0;
+    long long dt = getTick() - rxTxTimerStart;
+    return (dt > 0) ? (uint32_t)(dt / 1000LL) : 0;
 }
 
 /**
@@ -3018,6 +3266,13 @@ static void _ui_changeRadioSetting(uint8_t item, int step)
             state.settings.digMicGain =
                 (uint8_t)((state.settings.digMicGain + 4 + step) % 4);
             break;
+        case R_DIG_TX_DEV: {
+            int v = (int)state.settings.digTxDevTrim + step * 5;
+            if (v < -20) v = -20;
+            if (v > 20)  v = 20;
+            state.settings.digTxDevTrim = (int8_t)v;
+            break;
+        }
         case R_STARTUP_SND:
             state.settings.startupSoundOff = !state.settings.startupSoundOff;
             break;
@@ -3065,8 +3320,8 @@ static void _ui_changeFmSetting(uint8_t item, int step)
             break;
 
         case FM_WIDTH:
-            state.channel.bandwidth = (state.channel.bandwidth == BW_12_5)
-                                    ? BW_25 : BW_12_5;
+            state.channel.bandwidth =
+                (uint8_t)((state.channel.bandwidth + 1u) % 3u);
             vp_announceBandwidth(state.channel.bandwidth, queueFlags);
             break;
 
@@ -3313,13 +3568,13 @@ static int32_t _ui_memoryChannelOfMode(int32_t from, int dir, uint8_t mode)
 }
 
 /* Last memory channel used in each mode, -1 for none yet */
-static int16_t memoryIndexOfMode[OPMODE_WEATHER + 1] = {
+static int16_t memoryIndexOfMode[OPMODE_AUTO + 1] = {
     -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
 };
 
 /* Last VFO of each mode: red keeps to the mode it is in, both ways */
-static channel_t vfoOfMode[OPMODE_WEATHER + 1];
-static bool vfoOfModeSet[OPMODE_WEATHER + 1];
+static channel_t vfoOfMode[OPMODE_AUTO + 1];
+static bool vfoOfModeSet[OPMODE_AUTO + 1];
 
 /**
  * The VFO to go back to from memory mode: the last one of the memory
@@ -3328,7 +3583,7 @@ static bool vfoOfModeSet[OPMODE_WEATHER + 1];
 static void _ui_fsm_vfoOfMode(void)
 {
     uint8_t mode = state.channel.mode;
-    if((mode > OPMODE_WEATHER) || (state.vfo_channel.mode == mode))
+    if((mode > OPMODE_AUTO) || (state.vfo_channel.mode == mode))
         return;
 
     if(vfoOfModeSet[mode])
@@ -3362,7 +3617,7 @@ static int _ui_fsm_enterMemory(bool *sync_rtx)
 {
     uint8_t mode = state.channel.mode;
     int32_t from = state.channel_index;
-    if((mode <= OPMODE_WEATHER) && (memoryIndexOfMode[mode] >= 0))
+    if((mode <= OPMODE_AUTO) && (memoryIndexOfMode[mode] >= 0))
         from = memoryIndexOfMode[mode];
 
     int32_t idx = _ui_memoryChannelOfMode(from, 1, mode);
@@ -3383,7 +3638,7 @@ static int _ui_fsm_enterMemory(bool *sync_rtx)
  */
 static bool _ui_fsm_toModePlace(uint8_t from, uint8_t to, bool *sync_rtx)
 {
-    if((from > OPMODE_WEATHER) || (to > OPMODE_WEATHER))
+    if((from > OPMODE_AUTO) || (to > OPMODE_AUTO))
         return false;
 
     if(state.ui_screen == MAIN_MEM)
@@ -3584,24 +3839,11 @@ static bool _ui_fsm_toModePlace(uint8_t from, uint8_t to, bool *sync_rtx)
                 *sync_rtx = true;
                 return true;
             }
-            if(to == OPMODE_WEATHER)
+            if(to == OPMODE_AUTO)
             {
-                if(vfoOfModeSet[to])
-                {
-                    state.channel = vfoOfMode[to];
-                }
-                else
-                {
-                    state.channel.mode = OPMODE_WEATHER;
-                    state.channel.bandwidth = BW_25;
-                    state.channel.rx_only = 1;
-                    state.channel.name[0] = '\0';
-                    state.channel.rx_frequency = 433920000u;
-                    state.channel.tx_frequency = 433920000u;
-                }
                 state.vfo_channel = state.channel;
                 state.ui_screen = MAIN_VFO;
-                *sync_rtx = true;
+                _ui_autoModeArm(sync_rtx);
                 return true;
             }
             return false;
@@ -3846,6 +4088,7 @@ static void _ui_scanHopMemory(bool *sync_rtx)
             continue;
         if((_ui_fsm_loadChannel((int16_t)idx, sync_rtx) != -1)
            && (state.channel_index == idx)
+           && (state.channel.scan_skip == 0)
            && _ui_scanModeOk(state.channel.mode)
            && _ui_zoneContains(zone, (uint16_t)idx, state.channel.mode))
             break;
@@ -5431,13 +5674,18 @@ static void _ui_bcastTune(uint32_t hz)
 static void _ui_bcastOpen(bool *sync_rtx)
 {
     // PTT still transmits on the channel, as on the main screens
+    autoArmed = false;
+    autoLocked = false;
     state.txDisable = false;
+    if (state.channel.mode != OPMODE_FM) {
+        state.channel.mode = OPMODE_FM;
+        state.channel.bandwidth = BW_25;
+    }
     *sync_rtx = true;
     ui_state.bcast_digits[0] = '\0';
     ui_state.bcast_pending = 0;
     ui_state.bcast_note = NULL;
-    if (state.channel.mode == OPMODE_FM)
-        bcast_start(bcast_clamp((uint32_t)state.settings.bcastFreq * 100000u));
+    bcast_start(bcast_clamp((uint32_t)state.settings.bcastFreq * 100000u));
     state.ui_screen = BCAST_FM;
 }
 
@@ -5932,17 +6180,29 @@ int _ui_handleToneSelectScroll(bool direction_up)
     return 1;
 }
 
-/* The radio modes built in, in the order a long 5 goes through them */
+/* Mode picker entries: virtual FM widths + WFM + AM + AUTO + digital modes */
+#define MPICK_FM_25   0x81U
+#define MPICK_NFM_12  0x82U
+#define MPICK_NFM_6   0x83U
+#define MPICK_WFM     0x84U
+
 static const uint8_t uiModes[] = {
-        OPMODE_FM,
-        #ifdef CONFIG_M17
-        OPMODE_M17,
+        MPICK_FM_25,
+        MPICK_NFM_12,
+        MPICK_NFM_6,
+        #ifdef CONFIG_BCAST_FM
+        MPICK_WFM,
+        #endif
+        OPMODE_AM,
+        OPMODE_AUTO,
+        #ifdef CONFIG_DMR_RX
+        OPMODE_DMR,
         #endif
         #ifdef CONFIG_TETRA
         OPMODE_TETRA,
         #endif
-        #ifdef CONFIG_DMR_RX
-        OPMODE_DMR,
+        #ifdef CONFIG_M17
+        OPMODE_M17,
         #endif
         #ifdef CONFIG_NXDN_RX
         OPMODE_NXDN,
@@ -5959,8 +6219,6 @@ static const uint8_t uiModes[] = {
         #ifdef CONFIG_POCSAG
         OPMODE_POCSAG,
         #endif
-        OPMODE_AM,
-        OPMODE_WEATHER,
 };
 #define UI_MODE_COUNT (sizeof(uiModes) / sizeof(uiModes[0]))
 
@@ -5974,6 +6232,35 @@ static void _ui_setMode(uint8_t next, bool *sync_rtx,
 {
     menuSelOfScreen[MENU_SETTINGS] = 0;
     state.reverse = false;
+    if (next == MPICK_WFM) {
+#ifdef CONFIG_BCAST_FM
+        _ui_bcastOpen(sync_rtx);
+#endif
+        return;
+    }
+    if (next == MPICK_FM_25 || next == MPICK_NFM_12 || next == MPICK_NFM_6) {
+        uint8_t wantBw = (next == MPICK_FM_25)  ? BW_25 :
+                         (next == MPICK_NFM_6)  ? BW_6_25 : BW_12_5;
+        autoArmed = false;
+        autoLocked = false;
+        #ifdef UI_MEMORY_BY_MODE
+        if (state.channel.mode != OPMODE_FM)
+            _ui_fsm_toModePlace(state.channel.mode, OPMODE_FM, sync_rtx);
+        #endif
+        state.channel.mode = OPMODE_FM;
+        state.channel.bandwidth = wantBw;
+        if (state.ui_screen == MAIN_VFO)
+            state.channel.rx_only = 0;
+        *sync_rtx = true;
+        vp_announceRadioMode(state.channel.mode, queueFlags);
+        return;
+    }
+    if (next == OPMODE_AUTO) {
+        _ui_autoModeArm(sync_rtx);
+        return;
+    }
+    autoArmed = false;
+    autoLocked = false;
     #ifdef UI_MEMORY_BY_MODE
     if(_ui_fsm_toModePlace(state.channel.mode, next, sync_rtx))
     {
@@ -6062,9 +6349,14 @@ static void _ui_modePickOpen(void)
     if((state.ui_screen == MAIN_VFO) || (state.ui_screen == MAIN_MEM))
         ui_state.last_main_state = state.ui_screen;
     ui_state.mode_pick_sel = 0;
+    uint8_t curTag = autoArmed ? OPMODE_AUTO : state.channel.mode;
+    if (!autoArmed && state.channel.mode == OPMODE_FM) {
+        curTag = (state.channel.bandwidth == BW_25)  ? MPICK_FM_25 :
+                 (state.channel.bandwidth == BW_6_25) ? MPICK_NFM_6 : MPICK_NFM_12;
+    }
     for(size_t i = 0; i < UI_MODE_COUNT; i++)
     {
-        if(uiModes[i] == state.channel.mode)
+        if(uiModes[i] == curTag)
         {
             ui_state.mode_pick_sel = (uint8_t)i;
             break;
@@ -6556,13 +6848,18 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             }
             break;
         case 4:
-            if((state.channel.mode == OPMODE_FM)
-               || (state.channel.mode == OPMODE_AM))
+            if(state.channel.mode == OPMODE_FM)
             {
-                state.channel.bandwidth++;
-                state.channel.bandwidth %= 2;
+                state.channel.bandwidth =
+                    (uint8_t)((state.channel.bandwidth + 1u) % 3u);
                 *sync_rtx = true;
                 vp_announceBandwidth(state.channel.bandwidth, queueFlags);
+            }
+            else if(state.channel.mode == OPMODE_AM)
+            {
+                struct radioAmTune *at = radio_amTuneGet();
+                at->rfFilter = (uint8_t)((at->rfFilter + 1u) % 5u);
+                radio_amTuneApply();
             }
 #ifdef CONFIG_DMR_RX
             // DMR: the timeslot shown (both, then TS1, TS2), as #
@@ -6996,24 +7293,73 @@ void ui_drawSplashScreen()
     gfx_clearScreen();
 
     #if CONFIG_SCREEN_HEIGHT > 64
-    static const point_t    logo_orig = {0, (CONFIG_SCREEN_HEIGHT / 2) - 6};
-    static const point_t    call_orig = {0, CONFIG_SCREEN_HEIGHT - 8};
-    static const fontSize_t logo_font = FONT_SIZE_12PT;
-    static const fontSize_t call_font = FONT_SIZE_8PT;
+    /* Custom C62 by F4JGF radio-themed boot graphic (160x128) */
+    const color_t cBgTop  = { 10, 16, 28, 255 };
+    const color_t cCyan   = { 56, 200, 255, 255 };
+    const color_t cBlue   = { 32, 110, 210, 255 };
+    const color_t cDim    = { 120, 132, 150, 255 };
+    const color_t cGreen  = { 50, 210, 110, 255 };
+
+    /* Subtle dark navy header band + border */
+    point_t bgPos = { 0, 0 };
+    gfx_drawRect(bgPos, CONFIG_SCREEN_WIDTH, 54, cBgTop, true);
+    point_t pL = { 6, 54 }, pR = { CONFIG_SCREEN_WIDTH - 7, 54 };
+    gfx_drawLine(pL, pR, cBlue);
+
+    /* Stylized radio mast / antenna at center-top (x=80, y=10..48) */
+    point_t tip = { 80, 16 };
+    point_t baseL = { 71, 48 }, baseR = { 89, 48 };
+    point_t mastBot = { 80, 48 };
+    gfx_drawLine(tip, mastBot, color_white);
+    gfx_drawLine(tip, baseL, cCyan);
+    gfx_drawLine(tip, baseR, cCyan);
+    /* Crossbars */
+    point_t c1L = { 75, 34 }, c1R = { 85, 34 };
+    point_t c2L = { 73, 42 }, c2R = { 87, 42 };
+    gfx_drawLine(c1L, c1R, cCyan);
+    gfx_drawLine(c2L, c2R, cCyan);
+    /* Glowing beacon dot at antenna tip */
+    point_t dotPos = { 78, 14 };
+    gfx_drawRect(dotPos, 5, 5, yellow_fab413, true);
+
+    /* Concentric radiating RF arcs left & right of tip */
+    static const int8_t arcDx[3] = { 10, 18, 26 };
+    static const int8_t arcDy[3] = { 8, 14, 20 };
+    for (int r = 0; r < 3; r++) {
+        color_t wc = (r == 0) ? yellow_fab413 : ((r == 1) ? cCyan : cBlue);
+        int dx = arcDx[r], dy = arcDy[r];
+        point_t l0 = { (int16_t)(80 - dx + 2), (int16_t)(16 - dy) };
+        point_t l1 = { (int16_t)(80 - dx),     16 };
+        point_t l2 = { (int16_t)(80 - dx + 2), (int16_t)(16 + dy) };
+        gfx_drawLine(l0, l1, wc);
+        gfx_drawLine(l1, l2, wc);
+        point_t r0 = { (int16_t)(80 + dx - 2), (int16_t)(16 - dy) };
+        point_t r1 = { (int16_t)(80 + dx),     16 };
+        point_t r2 = { (int16_t)(80 + dx - 2), (int16_t)(16 + dy) };
+        gfx_drawLine(r0, r1, wc);
+        gfx_drawLine(r1, r2, wc);
+    }
+
+    /* Main title: C62 + by F4JGF */
+    point_t titlePos = { 0, 74 };
+    point_t callPos  = { 0, 92 };
+    point_t verPos   = { 0, 123 };
+    gfx_print(titlePos, FONT_SIZE_12PT, TEXT_ALIGN_CENTER, yellow_fab413, "C 6 2");
+    gfx_print(callPos,  FONT_SIZE_8PT,  TEXT_ALIGN_CENTER, color_white,   "by F4JGF");
+
+    /* Mini RF carrier waveform / spectrum accent above version */
+    static const int8_t waveY[17] = { 0, -2, 3, -5, 6, -8, 7, -4, 9, -7, 6, -5, 4, -3, 2, -1, 0 };
+    for (int i = 0; i < 16; i++) {
+        point_t w0 = { (int16_t)(24 + i * 7),      (int16_t)(106 + waveY[i]) };
+        point_t w1 = { (int16_t)(24 + (i + 1) * 7), (int16_t)(106 + waveY[i + 1]) };
+        gfx_drawLine(w0, w1, (i >= 5 && i <= 10) ? cGreen : cBlue);
+    }
+    gfx_print(verPos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, cDim, "Ultra62 v2.1.0-fr12");
     #else
     static const point_t    logo_orig = {0, 19};
     static const point_t    call_orig = {0, CONFIG_SCREEN_HEIGHT - 8};
-    static const fontSize_t logo_font = FONT_SIZE_8PT;
-    static const fontSize_t call_font = FONT_SIZE_6PT;
-    #endif
-
-    #ifdef CONFIG_SPLASH_LOGO
-    // A radio's own start screen (hwconfig.h)
-    gfx_print(logo_orig, logo_font, TEXT_ALIGN_CENTER, yellow_fab413, CONFIG_SPLASH_LOGO);
-    gfx_print(call_orig, call_font, TEXT_ALIGN_CENTER, color_white, CONFIG_SPLASH_LINE);
-    #else
-    gfx_print(logo_orig, logo_font, TEXT_ALIGN_CENTER, yellow_fab413, "O P N\nR T X");
-    gfx_print(call_orig, call_font, TEXT_ALIGN_CENTER, color_white, state.settings.callsign);
+    gfx_print(logo_orig, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, yellow_fab413, "C62");
+    gfx_print(call_orig, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, "by F4JGF");
     #endif
 
     vp_announceSplashScreen();
@@ -7848,8 +8194,9 @@ static bool _ui_repeatScreen()
 #endif
 #ifdef CONFIG_POCSAG
         case POCSAG_LIST:
+        case SETTINGS_POCSAG:
 #endif
-        case WEATHER_LIST:
+        case SETTINGS_AM_LAB:
         case MENU_ZONES:
         case ZONE_ACTION:
         case ZONE_CHANNELS:
@@ -8658,11 +9005,6 @@ void ui_updateFSM(bool *sync_rtx)
                     }
                     else
                     #endif
-                    if(_ui_weatherKeys(msg, sync_rtx))
-                    {
-                        // Weather 433/868 toggle or frame history browse
-                    }
-                    else
                     #ifdef CONFIG_UI_FM_SCREEN
                     if(_ui_vfoNumberKeys(msg, sync_rtx))
                     {
@@ -9030,11 +9372,6 @@ void ui_updateFSM(bool *sync_rtx)
                     }
                     else
                     #endif
-                    if(_ui_weatherKeys(msg, sync_rtx))
-                    {
-                        // Weather 433/868 toggle or frame history browse
-                    }
-                    else
                     #ifdef CONFIG_FAST_COPY
                     if(_ui_fastCopyKey(msg))
                     {
@@ -9317,32 +9654,138 @@ void ui_updateFSM(bool *sync_rtx)
                 break;
             }
 #endif
-            case WEATHER_LIST:
+            case SETTINGS_AM_LAB:
             {
-                if(msg.long_press)
-                    break;
-                if(msg.keys & (KEY_UP | KNOB_LEFT))
-                {
-                    if(ui_state.menu_selected > 0)
-                        ui_state.menu_selected--;
-                }
-                else if(msg.keys & (KEY_DOWN | KNOB_RIGHT))
-                {
-                    if(ui_state.menu_selected + 1 < weather_frameCount())
-                        ui_state.menu_selected++;
-                }
-                else if(msg.keys & KEY_HASH)
-                {
-                    weather_clearFrames();
-                    ui_state.menu_selected = 0;
-                    ui_toast("Trames effacees", 1000, UI_TOAST_INFO);
-                }
-                else if(msg.keys & (KEY_ESC | KEY_0))
-                {
-                    state.ui_screen = ui_state.last_main_state;
+                if (msg.keys & KEY_UP || msg.keys & KNOB_LEFT) {
+                    if (!ui_state.edit_mode)
+                        _ui_menuUp(AM_LAB_NUM);
+                    else
+                        goto am_lab_dec;
+                } else if (msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT) {
+                    if (!ui_state.edit_mode)
+                        _ui_menuDown(AM_LAB_NUM);
+                    else
+                        goto am_lab_inc;
+                } else if (msg.keys & KEY_LEFT) {
+                am_lab_dec: ;
+                    struct radioAmTune *at = radio_amTuneGet();
+                    switch (ui_state.menu_selected) {
+                        case AM_SQUELCH:
+                            if (state.settings.sqlLevel > 0) state.settings.sqlLevel--;
+                            *sync_rtx = true;
+                            break;
+                        case AM_RF_FILT:    at->rfFilter  = (uint8_t)((at->rfFilter + 4u) % 5u);  break;
+                        case AM_AGC_MODE:   at->agcMode   = (uint8_t)((at->agcMode + 3u) % 4u);   break;
+                        case AM_RF_GAIN:    at->rfGain    = (uint8_t)((at->rfGain + 5u) % 6u);    break;
+                        case AM_DEMOD:      at->demodMode = (uint8_t)((at->demodMode + 3u) % 4u); break;
+                        case AM_AF_GAIN:    at->afGain    = (uint8_t)((at->afGain + 7u) % 8u);    break;
+                        case AM_AF_FILT:    at->afFilter  = (uint8_t)((at->afFilter + 3u) % 4u);  break;
+                        case AM_AFC:        at->afcOff    = !at->afcOff;    break;
+                        case AM_NOISE_GATE: at->noiseGate = !at->noiseGate; break;
+                        case AM_COMPANDER:  at->compander = (uint8_t)((at->compander + 2u) % 3u); break;
+                        default: break;
+                    }
+                    radio_amTuneApply();
+                } else if (msg.keys & KEY_RIGHT || msg.keys & KEY_ENTER) {
+                am_lab_inc: ;
+                    struct radioAmTune *at = radio_amTuneGet();
+                    switch (ui_state.menu_selected) {
+                        case AM_SQUELCH:
+                            if (state.settings.sqlLevel < 15) state.settings.sqlLevel++;
+                            *sync_rtx = true;
+                            break;
+                        case AM_RF_FILT:    at->rfFilter  = (uint8_t)((at->rfFilter + 1u) % 5u);  break;
+                        case AM_AGC_MODE:   at->agcMode   = (uint8_t)((at->agcMode + 1u) % 4u);   break;
+                        case AM_RF_GAIN:    at->rfGain    = (uint8_t)((at->rfGain + 1u) % 6u);    break;
+                        case AM_DEMOD:      at->demodMode = (uint8_t)((at->demodMode + 1u) % 4u); break;
+                        case AM_AF_GAIN:    at->afGain    = (uint8_t)((at->afGain + 1u) % 8u);    break;
+                        case AM_AF_FILT:    at->afFilter  = (uint8_t)((at->afFilter + 1u) % 4u);  break;
+                        case AM_AFC:        at->afcOff    = !at->afcOff;    break;
+                        case AM_NOISE_GATE: at->noiseGate = !at->noiseGate; break;
+                        case AM_COMPANDER:  at->compander = (uint8_t)((at->compander + 1u) % 3u); break;
+                        default: break;
+                    }
+                    radio_amTuneApply();
+                } else if (msg.keys & KEY_ESC) {
+                    ui_state.edit_mode = false;
+                    _ui_menuBack(MENU_SETTINGS);
                 }
                 break;
             }
+#ifdef CONFIG_POCSAG
+            case SETTINGS_POCSAG:
+            {
+                pocsagStatus_t pst;
+                pocsag_getStatus(&pst);
+                if (msg.keys & KEY_UP || msg.keys & KNOB_LEFT) {
+                    _ui_menuUp(POC_NUM);
+                } else if (msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT) {
+                    _ui_menuDown(POC_NUM);
+                } else if (msg.keys & KEY_LEFT) {
+                    switch (ui_state.menu_selected) {
+                        case POC_BAUD:
+                            pocsag_setBaudMode((uint8_t)((pst.baudMode + 3u) % 4u));
+                            break;
+                        case POC_CLEAR_ONLY:
+                            pocsag_setClearOnly(!pst.clearOnly);
+                            break;
+                        case POC_POLARITY:
+                            pocsag_setPolMode((uint8_t)((pst.polMode + 2u) % 3u));
+                            break;
+                        case POC_FORMAT:
+                            pocsag_setFmtMode((uint8_t)((pst.fmtMode + 2u) % 3u));
+                            break;
+                        case POC_RIC:
+                            if (pst.filterRic >= 1000U)
+                                pocsag_setFilterRic(pst.filterRic - 1000U);
+                            else
+                                pocsag_setFilterRic(0U);
+                            break;
+                        default:
+                            break;
+                    }
+                } else if (msg.keys & (KEY_RIGHT | KEY_ENTER)) {
+                    switch (ui_state.menu_selected) {
+                        case POC_BAUD:
+                            pocsag_cycleBaudMode();
+                            break;
+                        case POC_CLEAR_ONLY:
+                            pocsag_setClearOnly(!pst.clearOnly);
+                            break;
+                        case POC_POLARITY:
+                            pocsag_setPolMode((uint8_t)((pst.polMode + 1u) % 3u));
+                            break;
+                        case POC_FORMAT:
+                            pocsag_setFmtMode((uint8_t)((pst.fmtMode + 1u) % 3u));
+                            break;
+                        case POC_RIC:
+                            if (msg.keys & KEY_ENTER) {
+                                pocsag_setFilterRic(0U);
+                                ui_toast("RIC: Tous", 900, UI_TOAST_INFO);
+                            } else {
+                                pocsag_setFilterRic((pst.filterRic + 1000U) & 0x1FFFFFU);
+                            }
+                            break;
+                        case POC_MESSAGES: {
+                            extern bool pocsagDetailOpen;
+                            pocsagDetailOpen = false;
+                            ui_state.menu_selected = 0;
+                            state.ui_screen = POCSAG_LIST;
+                            break;
+                        }
+                        case POC_CLEAR_HIST:
+                            pocsag_clearHistory();
+                            ui_toast("Historique efface", 1000, UI_TOAST_INFO);
+                            break;
+                        default:
+                            break;
+                    }
+                } else if (msg.keys & KEY_ESC) {
+                    _ui_menuBack(MENU_SETTINGS);
+                }
+                break;
+            }
+#endif
             case MENU_ZONES:
             {
                 uint8_t cz = zones_count();
@@ -10665,8 +11108,10 @@ void ui_updateFSM(bool *sync_rtx)
                             break;
 #endif
                         case S_FM:
-                        case S_AM:
                             state.ui_screen = SETTINGS_FM;
+                            break;
+                        case S_AM:
+                            state.ui_screen = SETTINGS_AM_LAB;
                             break;
 
 #ifdef CONFIG_TETRA
@@ -10697,6 +11142,11 @@ void ui_updateFSM(bool *sync_rtx)
 #ifdef CONFIG_DSTAR
                         case S_DSTAR:
                             state.ui_screen = SETTINGS_DSTAR;
+                            break;
+#endif
+#ifdef CONFIG_POCSAG
+                        case S_POCSAG:
+                            state.ui_screen = SETTINGS_POCSAG;
                             break;
 #endif
                         case S_ACCESSIBILITY:
@@ -10847,7 +11297,7 @@ void ui_updateFSM(bool *sync_rtx)
                                 (state.settings.batteryStyle + 3) % 4;
                             break;
                         case D_THEME:
-                            state.settings.uiTheme = !state.settings.uiTheme;
+                            state.settings.uiTheme = (uint8_t)((state.settings.uiTheme + 2u) % 3u);
                             break;
                         default:
                             state.ui_screen = SETTINGS_DISPLAY;
@@ -10887,7 +11337,7 @@ void ui_updateFSM(bool *sync_rtx)
                                 (state.settings.batteryStyle + 1) % 4;
                             break;
                         case D_THEME:
-                            state.settings.uiTheme = !state.settings.uiTheme;
+                            state.settings.uiTheme = (uint8_t)((state.settings.uiTheme + 1u) % 3u);
                             break;
                         default:
                             state.ui_screen = SETTINGS_DISPLAY;
@@ -10899,7 +11349,7 @@ void ui_updateFSM(bool *sync_rtx)
                     _ui_menuDown(display_num);
                 else if(msg.keys & KEY_ENTER) {
                     if(ui_state.menu_selected == D_THEME)
-                        state.settings.uiTheme = !state.settings.uiTheme;
+                        state.settings.uiTheme = (uint8_t)((state.settings.uiTheme + 1u) % 3u);
                     else
                         ui_state.edit_mode = !ui_state.edit_mode;
                 }
@@ -11339,12 +11789,8 @@ void ui_updateFSM(bool *sync_rtx)
                     _ui_changeFmSetting(ui_state.menu_selected, 1);
                     *sync_rtx = true;
                 }
-                else if(msg.keys & KEY_ENTER) {
-                    if(ui_state.menu_selected == D_THEME)
-                        state.settings.uiTheme = !state.settings.uiTheme;
-                    else
-                        ui_state.edit_mode = !ui_state.edit_mode;
-                }
+                else if(msg.keys & KEY_ENTER)
+                    ui_state.edit_mode = !ui_state.edit_mode;
                 else if(msg.keys & KEY_ESC)
                 {
                     if(ui_state.edit_mode)
@@ -12230,6 +12676,11 @@ void ui_updateFSM(bool *sync_rtx)
         if (rtx_getCurrentStatus().opStatus == TX)
             watching = true;
 
+        // Mode AUTO periodic detection + live RX/TX timer
+        _ui_autoModeTick(now, sync_rtx);
+        _ui_updateRxTxTimer(txOngoing || (rtx_getCurrentStatus().opStatus == TX),
+                            rtx_rxSquelchOpen() || tetraCall, now);
+
         if (txOngoing || rtx_rxSquelchOpen() || tetraCall || watching ||
             (state.volume != last_state.volume))
         {
@@ -12385,13 +12836,13 @@ bool ui_updateGUI()
             _ui_drawPocsagList(&ui_state);
             break;
         }
-#endif
-        case WEATHER_LIST:
-        {
-            extern void _ui_drawWeatherList(ui_state_t *ui_state);
-            _ui_drawWeatherList(&ui_state);
+        case SETTINGS_POCSAG:
+            _ui_drawSettingsPocsag(&ui_state);
             break;
-        }
+#endif
+        case SETTINGS_AM_LAB:
+            _ui_drawSettingsAmLab(&ui_state);
+            break;
         case DW_MENU:
             _ui_drawDwMenu(&ui_state);
             break;

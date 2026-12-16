@@ -48,11 +48,11 @@ const DEFAULT_MANIFEST = {
   variants: [
     {
       id: 'full',
-      name: 'Ultra 62 Full',
-      badge: 'Recommended',
-      tagline: 'All Modes + Digital Voice + TX',
+      name: 'C62 by F4JGF — Full',
+      badge: 'Recommandé',
+      tagline: 'Tous Modes + Voix Numérique + TX + 3 Thèmes',
       description:
-        'FM, Band Scope, APRS RX/TX, P25 Phase 1 + Trunking + TX, D-STAR RX/TX, YSF DN/VW + TX, DMR Voice/TX, NXDN48 TX, TETRA, and M17.',
+        'FM/NFM/NFM+/WFM (86-108), AM Avia (labo), Mode AUTO, POCSAG, DMR (+ Motorola BP), TETRA, P25, D-STAR, YSF, NXDN, M17, APRS, Zones & Scan.',
       file: 'ultra62-full.bin',
       address: FLASH_ADDR.FIRMWARE,
       size: null,
@@ -141,6 +141,9 @@ const MODE_LETTER_NAME = Object.freeze({
   M: 'M17',
   T: 'TETRA',
   N: 'NXDN',
+  A: 'AM',
+  U: 'AUTO',
+  G: 'POCSAG',
   P: 'P25',
   Y: 'YSF',
   S: 'D-STAR',
@@ -433,7 +436,7 @@ function compareSemver(a, b) {
 }
 
 function isInC62Band(hz) {
-  return (hz >= 137000000 && hz <= 174000000) || (hz >= 400000000 && hz <= 480000000);
+  return (hz >= 108000000 && hz <= 174000000) || (hz >= 400000000 && hz <= 480000000);
 }
 
 // ---------------------------------------------------------------------------
@@ -1503,7 +1506,9 @@ const TONE_OPTIONS_HTML = (() => {
 })();
 
 const CHANNEL_MODES = [
-  { value: 'FM', label: 'FM' },
+  { value: 'FM', label: 'FM / NFM / NFM+' },
+  { value: 'AM', label: 'AM Avia' },
+  { value: 'AUTO', label: 'AUTO (Détect.)' },
   { value: 'DMR', label: 'DMR' },
   { value: 'P25', label: 'P25' },
   { value: 'P25_SITE', label: 'P25 Site' },
@@ -1541,10 +1546,12 @@ function cloneChannelModel(src) {
       txHz: Number(ch.txHz ?? ch.rxHz ?? 146520000),
       bw: ch.bw ?? 25000,
       rxOnly: Boolean(ch.rxOnly),
+      scanSkip: Boolean(ch.scanSkip),
       rxTone: String(ch.rxTone ?? ''),
       txTone: String(ch.txTone ?? ''),
       dmrKey: String(ch.dmrKey ?? ''),
       dmrKeyId: ch.dmrKeyId ?? 1,
+      dmrBpKey: Number(ch.dmrBpKey ?? 0),
       dmrTg: Number(ch.dmrTg ?? 0),
       dmrCc: ch.dmrCc !== undefined && ch.dmrCc !== null && ch.dmrCc !== '' ? Number(ch.dmrCc) : null,
       dmrTs: Number(ch.dmrTs ?? 0),
@@ -1672,6 +1679,8 @@ function getChannelModeKey(ch) {
     case OPMODE.NXDN: return 'NXDN';
     case OPMODE.M17: return 'M17';
     case OPMODE.POCSAG: return 'POCSAG';
+    case OPMODE.AM: return 'AM';
+    case OPMODE.AUTO: return 'AUTO';
     default: return 'FM';
   }
 }
@@ -1741,6 +1750,19 @@ function applyModeToChannel(ch, modeKey) {
     case 'POCSAG':
       ch.mode = OPMODE.POCSAG;
       ch.bw = 25000;
+      ch.rxOnly = true;
+      ch.txHz = ch.rxHz;
+      break;
+    case 'AM':
+      ch.mode = OPMODE.AM;
+      ch.bw = 12500;
+      ch.rxOnly = true;
+      if (ch.rxHz < 108000000 || ch.rxHz > 137000000) ch.rxHz = 118000000;
+      ch.txHz = ch.rxHz;
+      break;
+    case 'AUTO':
+      ch.mode = OPMODE.AUTO;
+      ch.bw = 12500;
       ch.rxOnly = true;
       ch.txHz = ch.rxHz;
       break;
@@ -1930,14 +1952,17 @@ function renderChannelTxCell(ch) {
 function renderChannelDetailsCell(ch) {
   const modeKey = getChannelModeKey(ch);
 
+  const skipHtml = `<label class="inline-check" title="Exclure ce canal du scan"><input type="checkbox" data-field="scanSkip"${ch.scanSkip ? ' checked' : ''}><span>Skip</span></label>`;
+
   if (modeKey === 'FM') {
     return `
       <div class="details-inline">
         <label class="details-field">
           <span>BW</span>
           <select class="ch-select" data-field="bw">
-            <option value="12500"${ch.bw === 12500 ? ' selected' : ''}>12.5k</option>
-            <option value="25000"${ch.bw !== 12500 ? ' selected' : ''}>25k</option>
+            <option value="6250"${ch.bw === 6250 ? ' selected' : ''}>6.25k (NFM+)</option>
+            <option value="12500"${ch.bw === 12500 ? ' selected' : ''}>12.5k (NFM)</option>
+            <option value="25000"${ch.bw !== 12500 && ch.bw !== 6250 ? ' selected' : ''}>25k (FM)</option>
           </select>
         </label>
         <label class="details-field">
@@ -1950,8 +1975,9 @@ function renderChannelDetailsCell(ch) {
         </label>
         <label class="inline-check">
           <input type="checkbox" data-field="fmRxOnly"${ch.rxOnly ? ' checked' : ''}>
-          <span>RX Only</span>
+          <span>RX</span>
         </label>
+        ${skipHtml}
       </div>
     `;
   }
@@ -2040,10 +2066,15 @@ function renderChannelDetailsCell(ch) {
           <input type="checkbox" data-field="dmrPrivate"${ch.dmrPrivate ? ' checked' : ''}>
           <span>Priv</span>
         </label>
-        <label class="details-field">
-          <span>Key</span>
+        <label class="details-field" title="Clé Motorola Basic Privacy (1-255, 0/vide = Réglage radio)">
+          <span>BP</span>
+          <input type="number" class="ch-input mono num-sm" data-field="dmrBpKey" min="0" max="255" value="${ch.dmrBpKey > 0 ? String(ch.dmrBpKey) : ''}" placeholder="Off">
+        </label>
+        <label class="details-field" title="Clé Enhanced Privacy RC4 (10 hex)">
+          <span>EP</span>
           <input type="text" class="ch-input mono key-input" data-field="dmrKey" maxlength="10" value="${escapeHtml(ch.dmrKey || '')}" placeholder="Opt hex">
         </label>
+        ${skipHtml}
       </div>
     `;
   }
@@ -2089,7 +2120,15 @@ function renderChannelDetailsCell(ch) {
     `;
   }
 
-  return '<span class="mono-muted">25 kHz</span>';
+  if (modeKey === 'AM') {
+    return `<div class="details-inline"><span class="mono-muted">AM Aviation (RX)</span>${skipHtml}</div>`;
+  }
+
+  if (modeKey === 'AUTO') {
+    return `<div class="details-inline"><span class="mono-muted">Détection auto + verrou</span>${skipHtml}</div>`;
+  }
+
+  return `<div class="details-inline"><span class="mono-muted">25 kHz</span>${skipHtml}</div>`;
 }
 
 function renderChannelsTable() {
@@ -2434,6 +2473,20 @@ function handleChannelTableEvent(e) {
       if (ch.rxOnly) splitInput.value = '';
       else splitInput.value = ch.txHz && ch.txHz !== ch.rxHz ? formatFreqMhz(ch.txHz) : '';
     }
+    updateChannelCompileStatus();
+    return;
+  }
+
+  if (field === 'scanSkip') {
+    ch.scanSkip = Boolean(e.target.checked);
+    updateChannelCompileStatus();
+    return;
+  }
+
+  if (field === 'dmrBpKey') {
+    const raw = e.target.value.trim();
+    const v = raw === '' ? 0 : Math.max(0, Math.min(255, parseInt(raw, 10) || 0));
+    ch.dmrBpKey = v;
     updateChannelCompileStatus();
     return;
   }
@@ -2945,7 +2998,7 @@ function exportChirpCsv(model) {
     }
 
     let modeStr = 'FM';
-    if (ch.mode === OPMODE.FM) modeStr = ch.bw === 12500 ? 'NFM' : 'FM';
+    if (ch.mode === OPMODE.FM) modeStr = ch.bw === 6250 ? 'NFM+' : (ch.bw === 12500 ? 'NFM' : 'FM');
     else modeStr = OPMODE_NAME[ch.mode] || 'FM';
 
     const row = [

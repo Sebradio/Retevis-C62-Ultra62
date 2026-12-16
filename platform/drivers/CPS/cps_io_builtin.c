@@ -120,8 +120,9 @@ int cps_readChannel(channel_t *channel, uint16_t pos)
 
     memset(channel, 0, sizeof(*channel));
     channel->mode = c.mode;
-    channel->bandwidth = c.bandwidth & 1;
+    channel->bandwidth = (c.bandwidth <= BW_6_25) ? c.bandwidth : BW_12_5;
     channel->rx_only = (c.flags & CHLIST_RX_ONLY) ? 1 : 0;
+    channel->scan_skip = (c.flags & CHLIST_SCAN_SKIP) ? 1 : 0;
     channel->rx_frequency = c.rxHz;
     channel->tx_frequency = c.txHz;
     channel->power = CPS_DEFAULT_POWER; /* As cps_getDefaultChannel() */

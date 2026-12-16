@@ -55,9 +55,9 @@ extern "C" {
  */
 #define CONFIG_VOLUME_NOT_READ
 
-/* Start screen: in place of the OpenRTX logo and the callsign: Ultra 62 */
-#define CONFIG_SPLASH_LOGO "U L T R A\n6 2"
-#define CONFIG_SPLASH_LINE "RSV"
+/* Start screen: C62 by F4JGF custom radio branding */
+#define CONFIG_SPLASH_LOGO "C 6 2"
+#define CONFIG_SPLASH_LINE "by F4JGF"
 
 /* Top bar: a wide battery with the charge in it (ui_main.c) */
 #define CONFIG_BATTERY_PERCENT_ICON

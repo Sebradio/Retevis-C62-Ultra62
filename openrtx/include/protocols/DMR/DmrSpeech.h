@@ -65,6 +65,12 @@ void dmrSpeech_burstCrypt(uint8_t slot, const uint8_t *bits,
                           uint8_t pos);
 
 /**
+ * A voice burst received, encrypted with Motorola Basic Privacy (key 1..255).
+ */
+void dmrSpeech_burstBp(uint8_t slot, const uint8_t *bits, const uint8_t *soft,
+                       uint8_t bpKeyId);
+
+/**
  * AMBE+2 frames received in one piece each (NXDN's voice frames): played as
  * a single transmitter's (timeslot 0).
  *

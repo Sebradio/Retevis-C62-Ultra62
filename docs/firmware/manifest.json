@@ -1,7 +1,7 @@
 ﻿{
-    "version":  "Ultra 62 Custom FR (v2.1.0-fr11)",
-    "updated":  "2026-12-15",
-    "notes":  "https://github.com/Sebradio/Retevis-C62-Ultra62/releases/tag/v2.1.0-fr11",
+    "version":  "C62 by F4JGF (v2.1.0-fr12)",
+    "updated":  "2026-12-16",
+    "notes":  "https://github.com/Sebradio/Retevis-C62-Ultra62/releases/tag/v2.1.0-fr12",
     "burner":  {
                    "file":  "burner_venus.bin",
                    "size":  38724,
@@ -16,14 +16,14 @@
     "variants":  [
                      {
                          "id":  "full",
-                         "name":  "Ultra 62 Custom FR",
-                         "badge":  "Compilé",
-                         "tagline":  "Tous modes + POCSAG + Motorola BP + Zones + Scan",
-                         "description":  "Firmware personnalisé avec décodeur POCSAG (512/1200/2400), Motorola Basic Privacy (clés 1-255), mode Split DMR, Zones \u0026 Scan avancé, verrouillage TETRA DMO, D-STAR, P25, YSF, NXDN, M17, APRS et FM.",
+                         "name":  "C62 by F4JGF",
+                         "badge":  "v2.1.0-fr12",
+                         "tagline":  "FM/NFM/NFM+/WFM + AUTO + DM32/UV-K1 + Moto BP + Lab AM/POCSAG",
+                         "description":  "Édition C62 by F4JGF : splash radio personnalisé, FM 25k/NFM 12.5k/NFM+ 6.25k/WFM 86-108 MHz, mode AUTO multi-protocoles avec verrouillage, 3 thèmes (Classique, DM32 Dark, UV-K1 F4HWN), Motorola Basic Privacy corrigé RX/TX (clé par canal), audio TX numérique amélioré + Dev TX num, menus dédiés AM Aviation (10 réglages temps réel) et POCSAG (7 réglages).",
                          "file":  "ultra62-full.bin",
                          "address":  0,
-                         "size":  966032,
-                         "md5":  "e0f616453e267234fd737bc66a292cc7"
+                         "size":  969440,
+                         "md5":  "64752207b4f50c80c6751b0d26cc01a1"
                      },
                      {
                          "id":  "novoice",

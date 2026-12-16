@@ -263,6 +263,29 @@ static bool channelKey(uint32_t hz, uint8_t key[DMR_CRYPT_KEY_BYTES],
     return false;
 }
 
+/** Per-channel Motorola Basic Privacy key (1..255 from chlist extra byte), or global setting */
+static uint8_t effectiveBpKey(uint32_t hz)
+{
+#ifdef CONFIG_CHLIST
+    if (state.channel.name[0] != '\0') {
+        for (size_t i = 0; i < chlist_channelCount(); i++) {
+            struct chlistChannel c;
+            if (chlist_channel(i, &c) && c.mode == OPMODE_DMR
+                && (c.rxHz == hz || c.txHz == hz)
+                && strncmp(c.name, state.channel.name,
+                           sizeof(state.channel.name)) == 0) {
+                if (c.extra != 0u)
+                    return c.extra;
+                break;
+            }
+        }
+    }
+#else
+    (void)hz;
+#endif
+    return state.settings.dmrBpKey;
+}
+
 /* The frequency received, for channelKey() from the receiver's events */
 static uint32_t rxHz;
 
@@ -427,19 +450,29 @@ static void onEvent(void *user, const struct dmrEvent *ev)
                                 ev->u.voice.soft);
                 break;
             }
-            /* Privacy scrambles the speech: played only decrypted, with
-             * the channel's key, for Enhanced Privacy (RC4) from its PI
-             * header */
+            /* Privacy scrambles the speech: Enhanced Privacy (RC4 with PI
+             * header) or Motorola Basic Privacy (PF=1, no PI header). */
             uint8_t key[DMR_CRYPT_KEY_BYTES], keyId;
             bool keyed = channelKey(rxHz, key, &keyId);
             bool keyMatch = keyed && (keyId == 0u || ev->u.voice.keyId == keyId);
-            logPrivacy(ev, keyMatch);
             if (ev->u.voice.miKnown && (ev->u.voice.alg & 0x07) == 0x01
                 && keyMatch) {
+                logPrivacy(ev, true);
                 dmrStatus_setDecrypted(ev->u.voice.slot, true);
                 dmrSpeech_burstCrypt(ev->u.voice.slot, ev->u.voice.bits,
                                      ev->u.voice.soft, key, ev->u.voice.mi,
                                      ev->u.voice.pos);
+            } else if (!ev->u.voice.miKnown) {
+                uint8_t bp = effectiveBpKey(rxHz);
+                if (bp != 0u) {
+                    dmrStatus_setDecrypted(ev->u.voice.slot, true);
+                    dmrSpeech_burstBp(ev->u.voice.slot, ev->u.voice.bits,
+                                      ev->u.voice.soft, bp);
+                } else {
+                    logPrivacy(ev, false);
+                }
+            } else {
+                logPrivacy(ev, false);
             }
             break;
         }
@@ -738,8 +771,9 @@ static bool txWanted(const rtxStatus_t *rtx)
         dmrTxBonk();
         return false;
     }
-    dmrTxVoice_setBpKey(state.settings.dmrBpKey);
-    dmrSpeech_setBpKey(state.settings.dmrBpKey);
+    uint8_t bpNow = effectiveBpKey(rtx->txFrequency);
+    dmrTxVoice_setBpKey(bpNow);
+    dmrSpeech_setBpKey(bpNow);
 
 #ifndef C62_BENCH_TX_DEFAULTS
     /* DMR-05: require a configured DMR radio ID */
@@ -854,9 +888,11 @@ static bool txBegin(const rtxStatus_t *rtx)
     }
     txCall.src = dmrTx_radioId(state.settings.dmrTxId);
     txCc = effectiveTxCc(&st);
-    /* A channel with a key: encrypted, from a new MI, never 0 */
+    /* Enhanced Privacy (channel RC4 key) or Motorola Basic Privacy */
     txEncrypted = channelKey(rtx->txFrequency, txKey, &txKeyId);
-    txCall.privacy = txEncrypted;
+    uint8_t txBp = txEncrypted ? 0u : effectiveBpKey(rtx->txFrequency);
+    dmrTxVoice_setBpKey(txBp);
+    txCall.privacy = txEncrypted || (txBp != 0u);
 #ifdef __ZEPHYR__
     txMi = k_cycle_get_32() ^ ((uint32_t)getTick() << 16);
 #else

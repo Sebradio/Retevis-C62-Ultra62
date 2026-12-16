@@ -75,6 +75,7 @@ static pthread_mutex_t queueMutex = PTHREAD_MUTEX_INITIALIZER;
 struct frame {
     dmrAmbeSoftFrame f; /* With each bit's reliability */
     bool enc;
+    uint8_t bp;         /* Motorola Basic Privacy key 1..255 (0 = clear) */
     uint8_t idx;        /* In the superframe, 0 to 17 */
     uint32_t mi;
     uint32_t queuedAt;  /* Tick it was queued, ms */
@@ -236,10 +237,10 @@ static void decode(struct frame *fr, stream_sample_t *out)
         dmrCrypt_frame(key, fr->mi, fr->idx, ambeD);
         errs = mbe_processAmbe2450Dataf(aout, &result, ambeD, &curMp, &prevMp,
                                         &prevMpEnhanced);
-    } else if (bpKey != 0) {
+    } else if (fr->bp != 0) {
         memset(&result, 0, sizeof(result));
         mbe_decodeAmbe3600x2450SoftFrame(soft, ambeD, &result);
-        dmrCrypt_basicPrivacy(bpKey, ambeD);
+        dmrCrypt_basicPrivacy(fr->bp, ambeD);
         errs = mbe_processAmbe2450Dataf(aout, &result, ambeD, &curMp, &prevMp,
                                         &prevMpEnhanced);
     } else {
@@ -644,7 +645,8 @@ static bool follow(uint8_t slot)
 }
 
 /** Queue a frame; on overflow the oldest goes. Queue mutex held. */
-static void push(const dmrAmbeSoftFrame f, bool enc, uint8_t idx, uint32_t mi)
+static void push(const dmrAmbeSoftFrame f, bool enc, uint8_t bp, uint8_t idx,
+                 uint32_t mi)
 {
     if (queueCount == QUEUE_FRAMES) {
         queueHead = (queueHead + 1) % QUEUE_FRAMES;
@@ -655,6 +657,7 @@ static void push(const dmrAmbeSoftFrame f, bool enc, uint8_t idx, uint32_t mi)
     memcpy(q->f, f, sizeof(dmrAmbeSoftFrame));
     q->queuedAt = (uint32_t)getTick();
     q->enc = enc;
+    q->bp = bp;
     q->idx = idx;
     q->mi = mi;
     queueCount++;
@@ -672,7 +675,7 @@ void dmrSpeech_frames(const uint8_t *bits, const uint8_t *soft, unsigned n)
             &bits[i * DMR_VOICE_FRAME_BITS],
             (soft != NULL) ? &soft[i * DMR_VOICE_FRAME_BITS] : NULL, f);
         pthread_mutex_lock(&queueMutex);
-        push(f, false, 0, 0);
+        push(f, false, 0, 0, 0);
         pthread_mutex_unlock(&queueMutex);
     }
 }
@@ -685,6 +688,24 @@ void dmrSpeech_setMode(uint8_t mode)
 void dmrSpeech_burst(uint8_t slot, const uint8_t *bits, const uint8_t *soft)
 {
     dmrSpeech_burstCrypt(slot, bits, soft, NULL, 0, 0);
+}
+
+void dmrSpeech_burstBp(uint8_t slot, const uint8_t *bits, const uint8_t *soft,
+                       uint8_t bpKeyId)
+{
+    if (!running)
+        return;
+
+    if (!follow(slot))
+        return;
+
+    dmrAmbeSoftFrame frames[DMR_VOICE_FRAMES];
+    dmrVoice_softFrames(bits, soft, frames);
+
+    pthread_mutex_lock(&queueMutex);
+    for (int i = 0; i < DMR_VOICE_FRAMES; i++)
+        push(frames[i], false, bpKeyId, 0, 0);
+    pthread_mutex_unlock(&queueMutex);
 }
 
 void dmrSpeech_burstCrypt(uint8_t slot, const uint8_t *bits,
@@ -704,8 +725,8 @@ void dmrSpeech_burstCrypt(uint8_t slot, const uint8_t *bits,
     if (cryptKey != NULL)
         memcpy(key, cryptKey, sizeof(key));
     for (int i = 0; i < DMR_VOICE_FRAMES; i++)
-        push(frames[i], cryptKey != NULL, (uint8_t)(pos * DMR_VOICE_FRAMES + i),
-             mi);
+        push(frames[i], cryptKey != NULL, 0,
+             (uint8_t)(pos * DMR_VOICE_FRAMES + i), mi);
     pthread_mutex_unlock(&queueMutex);
 }
 
@@ -806,6 +827,15 @@ void dmrSpeech_burst(uint8_t slot, const uint8_t *bits, const uint8_t *soft)
     (void)slot;
     (void)bits;
     (void)soft;
+}
+
+void dmrSpeech_burstBp(uint8_t slot, const uint8_t *bits, const uint8_t *soft,
+                       uint8_t bpKeyId)
+{
+    (void)slot;
+    (void)bits;
+    (void)soft;
+    (void)bpKeyId;
 }
 
 void dmrSpeech_burstCrypt(uint8_t slot, const uint8_t *bits,

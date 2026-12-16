@@ -272,8 +272,20 @@ static void applyM17Fields(bool transmit)
         BK4819_writeReg(&c62_bk4819, field.reg, value);
     }
 
-    if (!transmit)
+    if (transmit) {
+        int8_t trim = state.settings.digTxDevTrim;
+        if (trim < -20) trim = -20;
+        if (trim > 20)  trim = 20;
+        if (trim != 0) {
+            int32_t dev = ((int32_t)0x582 * (100 + (int32_t)trim)) / 100;
+            if (dev < 0x100) dev = 0x100;
+            if (dev > 0x0FFF) dev = 0x0FFF;
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_40,
+                            (uint16_t)(0x1000u | (uint16_t)dev));
+        }
+    } else {
         BK4819_writeReg(&c62_bk4819, BK4819_REG_43, c62_rx_reg43);
+    }
 
 #ifdef C62_TETRA_IF_DC_FILTER
     /*
@@ -420,10 +432,89 @@ static bool     amSaved;
 static uint16_t amSavedR13;
 static uint16_t amSavedR14;
 static uint16_t amSavedR28;
+static uint16_t amSavedR31;
 static uint16_t amSavedR49;
 static uint16_t amSavedR4A;
 static uint16_t amSavedR73;
 static uint16_t amSavedR7E;
+
+static struct radioAmTune amTune = {
+    1, /* rfFilter: 8.33k */
+    0, /* agcMode: Auto Rapide */
+    4, /* rfGain: 0dB (0x03BE) */
+    0, /* demodMode: AM Std */
+    2, /* afGain: 0xB3CF */
+    0, /* afFilter: 300-3k */
+    0, /* afcOff: AFC Off */
+    1, /* noiseGate: On */
+    0, /* compander: Off */
+};
+
+struct radioAmTune *radio_amTuneGet(void)
+{
+    return &amTune;
+}
+
+static void applyAmRegs(void)
+{
+    static const uint16_t rfFiltTbl[5] = { 0x4858u, 0x4858u, 0x4008u, 0x4028u, 0x7E28u };
+    static const uint16_t agc49Tbl[4]  = { 0x1920u, 0x2A38u, 0x1D28u, 0x1920u };
+    static const uint16_t rfGainTbl[6] = { 0x0010u, 0x0054u, 0x0198u, 0x02BAu, 0x03BEu, 0x03FFu };
+    static const uint16_t afGainTbl[8] = { 0xB3C1u, 0xB3C8u, 0xB3CFu, 0xB3D6u,
+                                           0xB3DDu, 0xB3E4u, 0xB3ECu, 0xB3F4u };
+    uint8_t rf = amTune.rfFilter < 5 ? amTune.rfFilter : 1;
+    uint8_t ag = amTune.agcMode < 4 ? amTune.agcMode : 0;
+    uint8_t rg = amTune.rfGain < 6 ? amTune.rfGain : 4;
+    uint8_t dm = amTune.demodMode < 4 ? amTune.demodMode : 0;
+    uint8_t af = amTune.afGain < 8 ? amTune.afGain : 2;
+    uint8_t fl = amTune.afFilter < 4 ? amTune.afFilter : 0;
+
+    /* REG_73<4>: 1 = AFC Off, 0 = AFC On */
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_73,
+                    amTune.afcOff ? (amSavedR73 & ~0x0010u)
+                                  : (amSavedR73 | 0x0010u));
+    /* REG_4A: AM demod threshold/gain */
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_4A,
+                    (dm == 2) ? 0x5040u : 0x5450u);
+    /* REG_7E: Auto AGC vs Fixe (bit 15 = 1, fix idx 3) */
+    if (ag == 3)
+        BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (amSavedR7E & ~0xF000u) | 0xB000u);
+    else
+        BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (amSavedR7E & ~0x8000u));
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_13, rfGainTbl[rg]);
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_14, 0x0000u);
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_49, agc49Tbl[ag]);
+    uint16_t r43 = rfFiltTbl[rf];
+    if (dm == 1)
+        r43 |= 0x0004u; /* +6 dB post-demod */
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_43, r43);
+    /* REG_2B: AF filter bypass bits <2:0> RX LPF/HPF/deemph */
+    uint16_t r2b = BK4819_readReg(&c62_bk4819, BK4819_REG_2B) & ~0x0707u;
+    if (fl == 1)      r2b |= 0x0100u; /* RX LPF bypass */
+    else if (fl == 2) r2b |= 0x0200u; /* RX HPF bypass */
+    else if (fl == 3) r2b |= 0x0707u; /* Flat */
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_2B, r2b);
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_48, afGainTbl[af]);
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_28,
+                    amTune.noiseGate ? (amSavedR28 | 0x0100u)
+                                     : (amSavedR28 & ~0x0100u));
+    /* REG_31<3>: compander enable (0=off, 1=RX, 2=RX+TX) */
+    uint16_t r31 = amSavedR31 & ~0x0008u;
+    if (amTune.compander != 0)
+        r31 |= 0x0008u;
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_31, r31);
+}
+
+void radio_amTuneApply(void)
+{
+    if (radioMode != OPMODE_AM || radioStatus != RX)
+        return;
+    applyAmRegs();
+    if (amTune.demodMode == 3)
+        bk4819_set_modulation(&c62_bk4819, true);
+    else
+        BK4819_writeReg(&c62_bk4819, BK4819_REG_47, 0x6740u);
+}
 
 static void restoreAmFields()
 {
@@ -433,6 +524,7 @@ static void restoreAmFields()
     BK4819_writeReg(&c62_bk4819, BK4819_REG_73, amSavedR73);
     BK4819_writeReg(&c62_bk4819, BK4819_REG_4A, amSavedR4A);
     BK4819_writeReg(&c62_bk4819, BK4819_REG_49, amSavedR49);
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_31, amSavedR31);
     BK4819_writeReg(&c62_bk4819, BK4819_REG_28, amSavedR28);
     BK4819_writeReg(&c62_bk4819, BK4819_REG_14, amSavedR14);
     BK4819_writeReg(&c62_bk4819, BK4819_REG_13, amSavedR13);
@@ -443,7 +535,7 @@ void radio_enableAfOutput()
 {
     if (flatMode(radioMode))
         BK4819_SetAF(&c62_bk4819, BK4819_AF_TYPE_BYPASS);
-    else if (radioMode == OPMODE_AM || radioMode == OPMODE_WEATHER)
+    else if (radioMode == OPMODE_AM && amTune.demodMode != 3)
         BK4819_writeReg(&c62_bk4819, BK4819_REG_47, 0x6740u);
     else
         bk4819_set_modulation(&c62_bk4819, true);
@@ -481,11 +573,12 @@ void radio_enableRx()
         if (flatFieldsApplied)
             restoreFmFields();
         uint16_t r2b = BK4819_readReg(&c62_bk4819, BK4819_REG_2B);
-        if (radioMode == OPMODE_AM || radioMode == OPMODE_WEATHER) {
+        if (radioMode == OPMODE_AM) {
             if (!amSaved) {
                 amSavedR13 = BK4819_readReg(&c62_bk4819, BK4819_REG_13);
                 amSavedR14 = BK4819_readReg(&c62_bk4819, BK4819_REG_14);
                 amSavedR28 = BK4819_readReg(&c62_bk4819, BK4819_REG_28);
+                amSavedR31 = BK4819_readReg(&c62_bk4819, BK4819_REG_31);
                 amSavedR49 = BK4819_readReg(&c62_bk4819, BK4819_REG_49);
                 amSavedR4A = BK4819_readReg(&c62_bk4819, BK4819_REG_4A);
                 amSavedR73 = BK4819_readReg(&c62_bk4819, BK4819_REG_73);
@@ -493,31 +586,7 @@ void radio_enableRx()
                 amSaved = true;
             }
             amActive = true;
-            /* Disable AFC (REG_73<4>=1) in non-FM modes */
-            BK4819_writeReg(&c62_bk4819, BK4819_REG_73, amSavedR73 | 0x0010u);
-            BK4819_writeReg(&c62_bk4819, BK4819_REG_4A, 0x5450u);
-            if (radioMode == OPMODE_WEATHER) {
-                /* 433 MHz OOK/ASK: fixed max gain + widest RF filter + flat AF */
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_7E,
-                                (amSavedR7E & ~0xF000u) | 0xB000u);
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_13, 0x03FFu);
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_2B, r2b | 0x0707u);
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_43, 0x7E28u);
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_48, 0xB3E0u);
-            } else {
-                /* F4HWN AM aviation profile: fast HW Auto-AGC + 8.33k filter + noise gate */
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_7E,
-                                (amSavedR7E & ~0x8000u));
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_13, 0x03BEu);
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_14, 0x0000u);
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_49, 0x1920u);
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_43,
-                                (config->bandwidth == BW_25) ? 0x4028u : 0x4858u);
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_2B, r2b & ~0x0707u);
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_48, 0xB3CFu);
-                BK4819_writeReg(&c62_bk4819, BK4819_REG_28,
-                                amSavedR28 | 0x0100u);
-            }
+            applyAmRegs();
             BK4819_writeReg(&c62_bk4819, BK4819_REG_51, 0);
         } else {
             restoreAmFields();
@@ -580,7 +649,7 @@ void radio_enableTx()
         return;
 #endif
     if (radioMode == OPMODE_POCSAG || radioMode == OPMODE_AM
-        || radioMode == OPMODE_WEATHER)
+        || radioMode == OPMODE_AUTO)
         return;
 #ifdef CONFIG_APRS
     /* APRS transmits on amateur 2 m and 70 cm bands only (belt-and-suspenders
@@ -854,8 +923,8 @@ void radio_fastCopyStop()
 #endif
 
 #ifdef CONFIG_BCAST_FM
-/* Band 0 of the BK1080: 87.5 to 108 MHz */
-#define BCAST_BAND 0
+/* Band 1 of the BK1080: 76 to 108 MHz (clamped to 86-108 MHz in bcast.h) */
+#define BCAST_BAND 1
 
 void radio_bcastPower(uint32_t hz)
 {

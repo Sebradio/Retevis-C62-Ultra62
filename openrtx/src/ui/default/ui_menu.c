@@ -37,6 +37,10 @@
 #ifdef CONFIG_P25
 #include "protocols/P25/P25Status.h"
 #endif
+#ifdef CONFIG_POCSAG
+#include "protocols/POCSAG/Pocsag.h"
+#endif
+#include "interfaces/radio.h"
 #include "protocols/TETRA/TetraCallRec.h"
 #include "interfaces/audio.h"
 #ifdef CONFIG_MEMCH
@@ -301,11 +305,21 @@ static void _ui_drawMenuChrome(uint8_t selected, uint8_t scroll,
 
 static void _ui_drawMenuBg(void)
 {
-    bool kw = (last_state.settings.uiTheme != 0);
-    color_t bodyBg = kw ? (color_t){ 248, 174, 34, 255 }
-                        : (color_t){  20,  40, 68, 255 };
-    color_t ruleCol = kw ? (color_t){   0,   0,  0, 255 }
-                         : (color_t){  90, 185, 255, 255 };
+    uint8_t th = last_state.settings.uiTheme;
+    color_t bodyBg, ruleCol;
+    if (th == 1) {
+        /* DM32 Dark */
+        bodyBg  = (color_t){   0,   0,   0, 255 };
+        ruleCol = (color_t){  72,  72,  72, 255 };
+    } else if (th == 2) {
+        /* UV-K1 F4HWN */
+        bodyBg  = (color_t){   8,  16,  24, 255 };
+        ruleCol = (color_t){  64, 210, 240, 255 };
+    } else {
+        /* Classique */
+        bodyBg  = (color_t){  20,  40,  68, 255 };
+        ruleCol = (color_t){  90, 185, 255, 255 };
+    }
     point_t rule = { 0, layout.top_h };
     gfx_drawRect(rule, CONFIG_SCREEN_WIDTH, 1, ruleCol, true);
     point_t body = { 0, (uint16_t)(layout.top_h + 1) };
@@ -317,11 +331,12 @@ static void _ui_drawMenuBg(void)
 void _ui_drawMenuList(uint8_t selected, int (*getCurrentEntry)(char *buf, uint8_t max_len, uint8_t index))
 {
     _ui_drawMenuBg();
-    bool kw = (last_state.settings.uiTheme != 0);
-    color_t fgNorm = kw ? (color_t){   0,   0,  0, 255 } : color_white;
-    color_t selBg  = kw ? (color_t){   0,   0,  0, 255 }
-                        : (color_t){ 220, 238, 255, 255 };
-    color_t selFg  = kw ? (color_t){ 248, 174, 34, 255 } : color_black;
+    uint8_t th = last_state.settings.uiTheme;
+    color_t fgNorm = (th == 2) ? (color_t){ 235, 248, 255, 255 } : color_white;
+    color_t selBg  = (th == 1) ? (color_t){  32,  96, 200, 255 }
+                   : (th == 2) ? (color_t){  64, 210, 240, 255 }
+                               : (color_t){ 220, 238, 255, 255 };
+    color_t selFg  = (th == 1) ? color_white : color_black;
 
     point_t pos = layout.line1_pos;
     // Number of menu entries that fit in the screen height
@@ -359,12 +374,13 @@ void _ui_drawMenuListValueMax(ui_state_t* ui_state, uint8_t selected,
                               int (*getCurrentValue)(char *buf, uint8_t max_len, uint8_t index))
 {
     _ui_drawMenuBg();
-    bool kw = (last_state.settings.uiTheme != 0);
-    color_t fgNorm = kw ? (color_t){   0,   0,  0, 255 } : color_white;
-    color_t selBg  = kw ? (color_t){   0,   0,  0, 255 }
-                        : (color_t){ 220, 238, 255, 255 };
-    color_t selFg  = kw ? (color_t){ 248, 174, 34, 255 } : color_black;
-    color_t editBd = kw ? (color_t){ 155,  10,  0, 255 } : yellow_fab413;
+    uint8_t th = last_state.settings.uiTheme;
+    color_t fgNorm = (th == 2) ? (color_t){ 235, 248, 255, 255 } : color_white;
+    color_t selBg  = (th == 1) ? (color_t){  32,  96, 200, 255 }
+                   : (th == 2) ? (color_t){  64, 210, 240, 255 }
+                               : (color_t){ 220, 238, 255, 255 };
+    color_t selFg  = (th == 1) ? color_white : color_black;
+    color_t editBd = (th == 1) ? (color_t){ 240, 168,   0, 255 } : yellow_fab413;
 
     point_t pos = layout.line1_pos;
     // Number of menu entries that fit in the screen height
@@ -460,17 +476,29 @@ int _ui_getMenuTopEntryName(char *buf, uint8_t max_len, uint8_t index)
     return 0;
 }
 
-/* Mode picker overlay (Side+5 / long-5): numbered 1..N */
+/* Mode picker overlay (Side+5 / long-5): numbered 1..N (must match ui.c) */
+#define MPICK_FM_25   0x81U
+#define MPICK_NFM_12  0x82U
+#define MPICK_NFM_6   0x83U
+#define MPICK_WFM     0x84U
+
 static const uint8_t modePickModes[] = {
-    OPMODE_FM,
-#ifdef CONFIG_M17
-    OPMODE_M17,
+    MPICK_FM_25,
+    MPICK_NFM_12,
+    MPICK_NFM_6,
+#ifdef CONFIG_BCAST_FM
+    MPICK_WFM,
+#endif
+    OPMODE_AM,
+    OPMODE_AUTO,
+#ifdef CONFIG_DMR_RX
+    OPMODE_DMR,
 #endif
 #ifdef CONFIG_TETRA
     OPMODE_TETRA,
 #endif
-#ifdef CONFIG_DMR_RX
-    OPMODE_DMR,
+#ifdef CONFIG_M17
+    OPMODE_M17,
 #endif
 #ifdef CONFIG_NXDN_RX
     OPMODE_NXDN,
@@ -487,19 +515,24 @@ static const uint8_t modePickModes[] = {
 #ifdef CONFIG_POCSAG
     OPMODE_POCSAG,
 #endif
-    OPMODE_AM,
-    OPMODE_WEATHER,
 };
 static const char *const modePickNames[] = {
-    "FM",
-#ifdef CONFIG_M17
-    "M17",
+    "FM (25k)",
+    "NFM (12.5k)",
+    "NFM+ (6.25k)",
+#ifdef CONFIG_BCAST_FM
+    "WFM (86-108)",
+#endif
+    "AM Avia",
+    "AUTO (Detect)",
+#ifdef CONFIG_DMR_RX
+    "DMR",
 #endif
 #ifdef CONFIG_TETRA
     "TETRA",
 #endif
-#ifdef CONFIG_DMR_RX
-    "DMR",
+#ifdef CONFIG_M17
+    "M17",
 #endif
 #ifdef CONFIG_NXDN_RX
     "NXDN",
@@ -516,8 +549,6 @@ static const char *const modePickNames[] = {
 #ifdef CONFIG_POCSAG
     "POCSAG",
 #endif
-    "AM Avia",
-    "Meteo 433",
 };
 #define MODE_PICK_COUNT (sizeof(modePickModes) / sizeof(modePickModes[0]))
 
@@ -525,7 +556,7 @@ static int _ui_getModePickEntry(char *buf, uint8_t max_len, uint8_t index)
 {
     if (index >= MODE_PICK_COUNT)
         return -1;
-    sniprintf(buf, max_len, "%u %s", (unsigned)(index + 1),
+    sniprintf(buf, max_len, "%u.%s", (unsigned)(index + 1),
               modePickNames[index]);
     return 0;
 }
@@ -534,8 +565,13 @@ static int _ui_getModePickValue(char *buf, uint8_t max_len, uint8_t index)
 {
     if (index >= MODE_PICK_COUNT)
         return -1;
-    if (modePickModes[index] == last_state.channel.mode)
-        sniprintf(buf, max_len, "active");
+    uint8_t curTag = (ui_autoModeStatus() != NULL) ? OPMODE_AUTO : last_state.channel.mode;
+    if (curTag == OPMODE_FM) {
+        curTag = (last_state.channel.bandwidth == BW_25)   ? MPICK_FM_25 :
+                 (last_state.channel.bandwidth == BW_6_25) ? MPICK_NFM_6 : MPICK_NFM_12;
+    }
+    if (modePickModes[index] == curTag)
+        sniprintf(buf, max_len, "actif");
     else
         buf[0] = '\0';
     return 0;
@@ -603,10 +639,12 @@ int _ui_getDisplayValueName(char *buf, uint8_t max_len, uint8_t index)
                       styles[last_state.settings.batteryStyle & 3]);
             return 0;
         }
-        case D_THEME:
-            sniprintf(buf, max_len, "%s",
-                      last_state.settings.uiTheme ? "Kenwood" : "Classique");
+        case D_THEME: {
+            static const char *const thNames[3] = { "Classique", "DM32 Dark", "UV-K1 F4HWN" };
+            uint8_t th = last_state.settings.uiTheme;
+            sniprintf(buf, max_len, "%s", thNames[(th < 3) ? th : 0]);
             return 0;
+        }
     }
     sniprintf(buf, max_len, "%d", value);
     return 0;
@@ -791,6 +829,14 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
             static const char *const mNames[4] = { "Auto", "4x", "8x", "16x" };
             sniprintf(buf, max_len, "%s",
                       mNames[last_state.settings.digMicGain & 3]);
+            return 0;
+        }
+        case R_DIG_TX_DEV: {
+            int8_t tr = last_state.settings.digTxDevTrim;
+            if (tr == 0)
+                sniprintf(buf, max_len, "0%% (Def)");
+            else
+                sniprintf(buf, max_len, "%+d%%", (int)tr);
             return 0;
         }
         case R_STARTUP_SND:
@@ -1472,7 +1518,8 @@ int _ui_getFMValueName(char* buf, uint8_t max_len, uint8_t index)
 
         case FM_WIDTH:
             sniprintf(buf, max_len, "%s",
-                      (ch->bandwidth == BW_12_5) ? "12.5 kHz" : "25 kHz");
+                      (ch->bandwidth == BW_25)   ? "25 kHz" :
+                      (ch->bandwidth == BW_6_25) ? "6.25 kHz" : "12.5 kHz");
             break;
 
         case FM_TSQ:
@@ -3009,7 +3056,7 @@ static const char *_ui_cheditModeShort(uint8_t mode)
         case OPMODE_DSTAR: return "DST";
         case OPMODE_POCSAG: return "POC";
         case OPMODE_AM:     return "AM";
-        case OPMODE_WEATHER: return "MET";
+        case OPMODE_AUTO:   return "AUT";
         default:           return "?";
     }
 }
@@ -3027,7 +3074,7 @@ static const char *_ui_cheditModeLong(uint8_t mode)
         case OPMODE_DSTAR: return "D-STAR";
         case OPMODE_POCSAG: return "POCSAG";
         case OPMODE_AM:     return "AM Avia";
-        case OPMODE_WEATHER: return "Meteo 433";
+        case OPMODE_AUTO:   return "AUTO";
         default:           return "?";
     }
 }
@@ -3600,7 +3647,8 @@ static bool _ui_drawMacroGrid(ui_state_t *ui_state)
         _ui_toneName(tone, sizeof(tone), ch->fm.txTone, ch->txDcs,
                      ch->txDcsInv);
     sniprintf(width, sizeof(width), "%s",
-              (ch->bandwidth == BW_25) ? "25k" : "12.5k");
+              (ch->bandwidth == BW_25)   ? "25k" :
+              (ch->bandwidth == BW_6_25) ? "6.25k" : "12.5k");
 #ifdef CONFIG_DMR_RX
     if(dmr)
     {
@@ -3662,7 +3710,7 @@ static bool _ui_drawMacroGrid(ui_state_t *ui_state)
         case OPMODE_POCSAG: mode = "POCSAG"; break;
 #endif
         case OPMODE_AM:     mode = "AM Avia"; break;
-        case OPMODE_WEATHER: mode = "Meteo"; break;
+        case OPMODE_AUTO:   mode = "AUTO"; break;
         default: break;
     }
 
@@ -3793,6 +3841,9 @@ bool _ui_drawMacroMenu(ui_state_t* ui_state)
                 break;
             case BW_25:
                 sniprintf(bw_str, 12, "  BW   25");
+                break;
+            case BW_6_25:
+                sniprintf(bw_str, 12, "  BW 6.25");
                 break;
         }
 
@@ -3940,7 +3991,7 @@ static const char *_ui_zoneModeTag(uint8_t mode)
         case OPMODE_DSTAR:  return "DST";
         case OPMODE_POCSAG: return "POC";
         case OPMODE_AM:     return "AM";
-        case OPMODE_WEATHER: return "MET";
+        case OPMODE_AUTO:   return "AUT";
         default:            return "?";
     }
 }
@@ -4069,3 +4120,119 @@ void _ui_drawZoneName(ui_state_t *ui_state)
     gfx_print(hint, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, muted,
               "OK:Valider  ESC:Annuler");
 }
+
+/* ---------- Menu > Reglages > AM Avia (10 reglages BK4819 en direct) ---------- */
+static const char *const amLabItems[AM_LAB_NUM] = {
+    "Squelch",
+    "Filtre RF",
+    "Mode AGC",
+    "Gain RF",
+    "Demod",
+    "Gain AF",
+    "Filtre AF",
+    "AFC",
+    "Noise gate",
+    "Compander",
+};
+
+static int _ui_amLabEntry(char *buf, uint8_t max_len, uint8_t index)
+{
+    if (index >= AM_LAB_NUM)
+        return -1;
+    sniprintf(buf, max_len, "%s", amLabItems[index]);
+    return 0;
+}
+
+static int _ui_amLabValue(char *buf, uint8_t max_len, uint8_t index)
+{
+    if (index >= AM_LAB_NUM)
+        return -1;
+    const struct radioAmTune *at = radio_amTuneGet();
+    static const char *const rfNames[5]  = { "6.25k", "8.33k", "12.5k", "18k", "25k" };
+    static const char *const agcNames[4] = { "AutoRap", "AutoStd", "AutoDx", "Fixe" };
+    static const char *const rgNames[6]  = { "-36dB", "-24dB", "-12dB", "-6dB", "0dB", "Max" };
+    static const char *const dmNames[4]  = { "AM Std", "AM+6dB", "AM Doux", "FM test" };
+    static const char *const afNames[8]  = { "C1", "C8", "CF", "D6", "DD", "E4", "EC", "F4" };
+    static const char *const flNames[4]  = { "300-3k", "LPF off", "HPF off", "Plat" };
+    static const char *const cpNames[3]  = { "Off", "RX", "RX+TX" };
+    switch (index) {
+        case AM_SQUELCH:    sniprintf(buf, max_len, "S%u", (unsigned)last_state.settings.sqlLevel); break;
+        case AM_RF_FILT:    sniprintf(buf, max_len, "%s", rfNames[at->rfFilter % 5u]); break;
+        case AM_AGC_MODE:   sniprintf(buf, max_len, "%s", agcNames[at->agcMode % 4u]); break;
+        case AM_RF_GAIN:    sniprintf(buf, max_len, "%s", rgNames[at->rfGain % 6u]); break;
+        case AM_DEMOD:      sniprintf(buf, max_len, "%s", dmNames[at->demodMode % 4u]); break;
+        case AM_AF_GAIN:    sniprintf(buf, max_len, "%s", afNames[at->afGain % 8u]); break;
+        case AM_AF_FILT:    sniprintf(buf, max_len, "%s", flNames[at->afFilter % 4u]); break;
+        case AM_AFC:        sniprintf(buf, max_len, "%s", at->afcOff ? "On" : "Off"); break;
+        case AM_NOISE_GATE: sniprintf(buf, max_len, "%s", at->noiseGate ? "On" : "Off"); break;
+        case AM_COMPANDER:  sniprintf(buf, max_len, "%s", cpNames[at->compander % 3u]); break;
+        default:            buf[0] = '\0'; break;
+    }
+    return 0;
+}
+
+void _ui_drawSettingsAmLab(ui_state_t *ui_state)
+{
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "AM Avia (%ddBm)", (int)rtx_getRssi());
+    _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
+                          _ui_amLabEntry, _ui_amLabValue);
+}
+
+#ifdef CONFIG_POCSAG
+/* ---------- Menu > Reglages > POCSAG (7 reglages) ---------- */
+static const char *const pocsagMenuItems[POC_NUM] = {
+    "Vitesse",
+    "Filtre",
+    "Polarite",
+    "Format",
+    "Filtre RIC",
+    "Messages",
+    "Effacer hist.",
+};
+
+static int _ui_pocsagSetEntry(char *buf, uint8_t max_len, uint8_t index)
+{
+    if (index >= POC_NUM)
+        return -1;
+    sniprintf(buf, max_len, "%s", pocsagMenuItems[index]);
+    return 0;
+}
+
+static int _ui_pocsagSetValue(char *buf, uint8_t max_len, uint8_t index)
+{
+    if (index >= POC_NUM)
+        return -1;
+    pocsagStatus_t pst;
+    pocsag_getStatus(&pst);
+    static const char *const bNames[4] = { "Auto", "512", "1200", "2400" };
+    static const char *const pNames[3] = { "Auto", "Norm", "Inv" };
+    static const char *const fNames[3] = { "Auto", "Alpha", "Num" };
+    switch (index) {
+        case POC_BAUD:       sniprintf(buf, max_len, "%s", bNames[pst.baudMode & 3u]); break;
+        case POC_CLEAR_ONLY: sniprintf(buf, max_len, "%s", pst.clearOnly ? "Clairs" : "Tous"); break;
+        case POC_POLARITY:   sniprintf(buf, max_len, "%s", pNames[pst.polMode % 3u]); break;
+        case POC_FORMAT:     sniprintf(buf, max_len, "%s", fNames[pst.fmtMode % 3u]); break;
+        case POC_RIC:
+            if (pst.filterRic == 0U)
+                sniprintf(buf, max_len, "Tous");
+            else
+                sniprintf(buf, max_len, "%lu", (unsigned long)pst.filterRic);
+            break;
+        case POC_MESSAGES:   sniprintf(buf, max_len, "%u", (unsigned)pocsag_getCount()); break;
+        case POC_CLEAR_HIST: sniprintf(buf, max_len, "OK"); break;
+        default:             buf[0] = '\0'; break;
+    }
+    return 0;
+}
+
+void _ui_drawSettingsPocsag(ui_state_t *ui_state)
+{
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "POCSAG (%u)", (unsigned)pocsag_getCount());
+    _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
+                          _ui_pocsagSetEntry, _ui_pocsagSetValue);
+}
+#endif

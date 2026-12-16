@@ -222,6 +222,24 @@ void radio_setTxTone(uint16_t hz);
  */
 enum opstatus radio_getStatus();
 
+/**
+ * Live AM aviation BK4819 tuning parameters (Menu > Reglages > AM Avia).
+ */
+struct radioAmTune {
+    uint8_t rfFilter;   /* 0=6.25k, 1=8.33k, 2=12.5k, 3=18k, 4=25k */
+    uint8_t agcMode;    /* 0=Auto Rapide, 1=Auto Std, 2=Auto Doux, 3=Fixe */
+    uint8_t rfGain;     /* 0=-36dB, 1=-24dB, 2=-12dB, 3=-6dB, 4=0dB, 5=Max */
+    uint8_t demodMode;  /* 0=AM Std, 1=AM +6dB, 2=AM Doux, 3=FM */
+    uint8_t afGain;     /* 0..7 (REG_48) */
+    uint8_t afFilter;   /* 0=300-3k, 1=LPF off, 2=HPF off, 3=Plat */
+    uint8_t afcOff;     /* 0=AFC Off, 1=AFC On */
+    uint8_t noiseGate;  /* 0=Off, 1=On */
+    uint8_t compander;  /* 0=Off, 1=RX, 2=RX+TX */
+};
+
+struct radioAmTune *radio_amTuneGet(void);
+void radio_amTuneApply(void);
+
 #ifdef __cplusplus
 }
 #endif

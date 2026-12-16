@@ -12,6 +12,8 @@ export const OPMODE = Object.freeze({
   YSF: 8,
   DSTAR: 9,
   POCSAG: 10,
+  AM: 11,
+  AUTO: 12,
 });
 
 export const OPMODE_NAME = Object.freeze({
@@ -24,6 +26,8 @@ export const OPMODE_NAME = Object.freeze({
   8: "YSF",
   9: "DSTAR",
   10: "POCSAG",
+  11: "AM",
+  12: "AUTO",
 });
 
 // Exact 50 CTCSS tones in tenths of Hz (matching scripts/chlist.py & openrtx/src/core/cps.c).
@@ -73,12 +77,14 @@ const P25_HEADER_SIZE = 20;
 
 const BW_12_5 = 0;
 const BW_25 = 1;
+const BW_6_25 = 2;
 const TONE_ON = 0x80;
 const RX_DCS = 0x01;
 const TX_DCS = 0x02;
 const RX_DCS_INV = 0x04;
 const TX_DCS_INV = 0x08;
 const RX_ONLY_FLAG = 0x01;
+const SCAN_SKIP_FLAG = 0x02;
 const MAX_PRIORITY = 15;
 const SSI_MASK = 0xFFFFFF;
 const NXDN_NAME_FLAG = 0x01000000;
@@ -100,6 +106,8 @@ const OPMODE_BY_MACRO = Object.freeze({
   OPMODE_YSF: OPMODE.YSF,
   OPMODE_DSTAR: OPMODE.DSTAR,
   OPMODE_POCSAG: OPMODE.POCSAG,
+  OPMODE_AM: OPMODE.AM,
+  OPMODE_AUTO: OPMODE.AUTO,
 });
 
 const MACROS = new Set([
@@ -668,13 +676,15 @@ export function compileChannelList(model) {
       bwByte = BW_12_5;
     } else if (ch.bw === 25000 || ch.bandwidth === BW_25) {
       bwByte = BW_25;
+    } else if (ch.bw === 6250 || ch.bandwidth === BW_6_25) {
+      bwByte = BW_6_25;
     } else if (ch.bw === undefined && ch.bandwidth === undefined) {
       bwByte = mode === OPMODE.FM || mode === OPMODE.M17 || mode === OPMODE.TETRA || mode === OPMODE.POCSAG ? BW_25 : BW_12_5;
     } else {
-      throw new Error(`channel ${i + 1} (${name}): width must be 12500 or 25000`);
+      throw new Error(`channel ${i + 1} (${name}): width must be 6250, 12500 or 25000`);
     }
 
-    const flags = rxOnly ? RX_ONLY_FLAG : 0;
+    const flags = (rxOnly ? RX_ONLY_FLAG : 0) | (ch.scanSkip ? SCAN_SKIP_FLAG : 0);
     let rxt = 0;
     let txt = 0;
     let tflags = 0;
@@ -718,6 +728,11 @@ export function compileChannelList(model) {
       txt = (dmrTg >>> 8) & 0xFF;
       tflags = (dmrTg >>> 16) & 0xFF;
       res = (ccEnc & 0x1F) | ((tsEnc & 0x03) << 5) | (ch.dmrPrivate ? 0x80 : 0);
+      const bpKey = Number(ch.dmrBpKey ?? 0);
+      if (!Number.isInteger(bpKey) || bpKey < 0 || bpKey > 255) {
+        throw new Error(`channel ${i + 1} (${name}): DMR BP Key ${ch.dmrBpKey}: 0 to 255`);
+      }
+      extra = bpKey & 0xFF;
     } else if (mode === OPMODE.NXDN) {
       let ranEnc = 0;
       if (ch.nxdnRan !== null && ch.nxdnRan !== undefined && ch.nxdnRan !== "" && Number(ch.nxdnRan) !== -1) {
@@ -960,7 +975,8 @@ export function parseChannelListBin(input) {
     const txHz = view.getUint32(at + 4, true);
     const nameOff = view.getUint32(at + 8, true);
     const mode = data[at + 12];
-    const bw = data[at + 13] === BW_12_5 ? 12500 : 25000;
+    const bwByteRaw = data[at + 13];
+    const bw = bwByteRaw === BW_12_5 ? 12500 : (bwByteRaw === BW_6_25 ? 6250 : 25000);
     const flags = data[at + 14];
     const rxt = data[at + 15];
     const txt = data[at + 16];
@@ -976,9 +992,11 @@ export function parseChannelListBin(input) {
       txHz,
       bw,
       rxOnly: Boolean(flags & RX_ONLY_FLAG),
+      scanSkip: Boolean(flags & SCAN_SKIP_FLAG),
       rxTone: "",
       txTone: "",
       dmrKey: "",
+      dmrBpKey: 0,
       dmrTg: 0,
       dmrCc: null,
       dmrTs: 0,
@@ -1003,6 +1021,7 @@ export function parseChannelListBin(input) {
       const tsEnc = (res >>> 5) & 0x03;
       ch.dmrTs = tsEnc >= 1 && tsEnc <= 2 ? tsEnc : 0;
       ch.dmrPrivate = Boolean(res & 0x80);
+      ch.dmrBpKey = extra & 0xFF;
     } else if (mode === OPMODE.NXDN) {
       ch.nxdnRan = rxt >= 1 && rxt <= 64 ? rxt - 1 : null;
       ch.nxdnTg = (txt | (tflags << 8)) & 0xFFFF;

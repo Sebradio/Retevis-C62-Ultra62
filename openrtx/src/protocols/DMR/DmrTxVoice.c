@@ -53,26 +53,24 @@ void dmrTxVoice_setBpKey(uint8_t keyId)
 #define FIR_TAPS 160       /* Hamming windowed sinc */
 #define FIR_CUTOFF 3600.0f /* Hz: -6 dB; flat to 3.3 kHz, -32 dB at 4 kHz */
 /*
- * Then a high-pass filter, second order Butterworth, as the vocoder chips
- * have: below the voice, handling noise and hum take the vocoder's bits and
- * the gain's headroom
+ * High-pass filter (280 Hz, 2nd-order Butterworth, DM32-style): removes
+ * handling rumble, wind and low hum that waste AMBE/IMBE vocoder bits.
  */
-#define HPF_HZ 120.0f
+#define HPF_HZ 280.0f
 /* Above this, the level is eased toward full scale rather than clipped */
-#define SOFT_KNEE 0.7f
+#define SOFT_KNEE 0.72f
 /*
- * Automatic gain on the microphone, as the decoder's on the speaker
- * (DmrSpeech.c): down at once to keep the loudest of the last half second
- * at AGC_PEAK, up by 2% a frame at most (slow, so the noise between words
- * is not pumped up), between AGC_MIN and AGC_MAX. Speech peaks at a few
- * thousand: a gain of a few times.
+ * Automatic gain on the microphone (TX-only, tuned for crisp digital voice):
+ * max 16x prevents background hiss pumping between words; target 0.65 gives
+ * strong, clear modulation; gentle noise gate silences room noise.
  */
-#define AGC_PEAK 0.5f
+#define AGC_PEAK 0.65f
 #define AGC_MIN 1.0f
-#define AGC_MAX 32.0f
-#define AGC_START 8.0f
+#define AGC_MAX 16.0f
+#define AGC_START 6.0f
 #define AGC_RISE 1.02f
 #define AGC_PEAKS 25
+#define MIC_GATE_THRESH 0.0045f
 #define QUEUE_FRAMES \
     48 /* 960 ms: the speech left at the end and a roger beep */
 /*
@@ -291,22 +289,39 @@ static void encode(void)
         statMicSamples++;
     }
 
+    /* Gentle voice presence boost (pre-emphasis 1..3 kHz) for vocoder clarity */
+    static float preEmphPrev = 0.0f;
+    float framePeak = 0.0f;
+    for (unsigned i = 0; i < FRAME_SAMPLES; i++) {
+        float x = in[i];
+        float y = (x - 0.32f * preEmphPrev) * 1.15f;
+        preEmphPrev = x;
+        in[i] = y;
+        float a = (y < 0) ? -y : y;
+        if (a > framePeak)
+            framePeak = a;
+    }
+
+    /* Soft microphone noise gate: avoids pumping room noise into AMBE babble */
+    float gateScale = 1.0f;
+    if (framePeak < MIC_GATE_THRESH) {
+        gateScale = (framePeak / MIC_GATE_THRESH);
+        gateScale *= gateScale;
+    }
+
     /* Gain: 0 = Auto AGC, 1 = 4x, 2 = 8x, 3 = 16x */
     uint8_t micMode = state.settings.digMicGain;
     float gain;
     if (micMode == 0u) {
-        float max = 0;
-        for (unsigned i = 0; i < FRAME_SAMPLES; i++) {
-            float a = (in[i] < 0) ? -in[i] : in[i];
-            if (a > max)
-                max = a;
+        float max = framePeak;
+        if (framePeak >= MIC_GATE_THRESH) {
+            agcPeaks[agcPos] = max;
+            agcPos = (agcPos + 1) % AGC_PEAKS;
         }
-        agcPeaks[agcPos] = max;
-        agcPos = (agcPos + 1) % AGC_PEAKS;
         for (unsigned i = 0; i < AGC_PEAKS; i++)
             if (agcPeaks[i] > max)
                 max = agcPeaks[i];
-        float want = (max > 0) ? AGC_PEAK / max : AGC_MAX;
+        float want = (max > MIC_GATE_THRESH) ? AGC_PEAK / max : AGC_START;
         if (want > AGC_MAX)
             want = AGC_MAX;
         if (want < AGC_MIN)
@@ -325,8 +340,9 @@ static void encode(void)
     }
     statGain = gain;
 
+    float totalGain = gain * gateScale;
     for (unsigned i = 0; i < FRAME_SAMPLES; i++)
-        in[i] = softLimit(in[i] * gain);
+        in[i] = softLimit(in[i] * totalGain);
 
     encodeRaw(false);
 }
@@ -820,7 +836,7 @@ bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key, uint32_t mi,
     if (!ready) {
         statUnderruns++;
         /* Clear calls send DMR's silence burst; encrypted ones encrypt it */
-        if (key == NULL)
+        if (key == NULL && txBpKey == 0)
             return false;
         for (int i = 0; i < DMR_VOICE_FRAMES; i++)
             memcpy(bits[i], silentBits, sizeof(ambeBits));

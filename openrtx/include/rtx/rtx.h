@@ -64,8 +64,9 @@ rtxStatus_t;
  */
 enum bandwidth
 {
-    BW_12_5 = 0,    /**< 12.5kHz bandwidth */
-    BW_25   = 1     /**< 25kHz bandwidth   */
+    BW_12_5 = 0,    /**< 12.5kHz bandwidth (NFM)  */
+    BW_25   = 1,    /**< 25kHz bandwidth (FM)     */
+    BW_6_25 = 2     /**< 6.25kHz bandwidth (NFM+) */
 };
 
 /**
@@ -85,7 +86,7 @@ enum opmode
     OPMODE_DSTAR = 9,       /**< D-STAR DV (receive/transmit) */
     OPMODE_POCSAG = 10,     /**< POCSAG pager (receive) */
     OPMODE_AM = 11,         /**< Analog AM Aviation (receive) */
-    OPMODE_WEATHER = 12     /**< 433 MHz weather sensors (receive) */
+    OPMODE_AUTO = 12        /**< Auto-detect mode + lock */
 };
 
 /**

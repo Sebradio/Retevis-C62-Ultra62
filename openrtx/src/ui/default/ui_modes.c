@@ -75,7 +75,7 @@
 #ifdef CONFIG_POCSAG
 #include "protocols/POCSAG/Pocsag.h"
 #endif
-#include "protocols/WEATHER/Weather.h"
+#include "core/zones.h"
 #ifdef UI_CALL_HISTORY
 #include "protocols/TETRA/TetraCallStore.h"
 #endif
@@ -93,17 +93,25 @@ static const color_t mdGood = { 60, 230, 90, 255 };
 static const color_t mdFair = { 250, 200, 40, 255 };
 static const color_t mdPoor = { 240, 60, 50, 255 };
 
-/** Map text/badge colours onto Kenwood TS-2000 yellow LCD ink when active */
-/** Map text/badge colours onto Kenwood TS-2000 amber-orange LCD pure black ink */
+/** Adapt accent colours to active theme (0=Classique, 1=DM32 Dark, 2=UV-K1 F4HWN) */
 static color_t _ui_mdInk(color_t c)
 {
-    if (last_state.settings.uiTheme == 0)
+    uint8_t th = last_state.settings.uiTheme;
+    if (th == 0)
         return c;
-    if (c.r == mdTx.r && c.g == mdTx.g)
-        return (color_t){ 155, 10, 0, 255 };
-    if (c.r == mdMuted.r && c.g == mdMuted.g && c.b == mdMuted.b)
-        return (color_t){ 24, 14, 0, 255 };
-    return (color_t){ 0, 0, 0, 255 };
+    if (th == 1) {
+        /* DM32 Dark (radiofoundry UI_THEME_DARK exact RGB palette) */
+        if (c.r == mdTx.r && c.g == mdTx.g)       return (color_t){ 224,  32,  32, 255 };
+        if (c.r == mdVoice.r && c.g == mdVoice.g) return (color_t){  40, 184,  72, 255 };
+        if (c.r == mdGroup.r && c.g == mdGroup.g) return (color_t){  64, 140, 255, 255 };
+        if (c.r == mdMuted.r && c.g == mdMuted.g) return (color_t){ 168, 168, 168, 255 };
+        if (c.r == mdWarn.r && c.g == mdWarn.g)   return (color_t){ 240, 168,   0, 255 };
+        return c;
+    }
+    /* UV-K1 F4HWN (high-contrast LCD cyan/ice palette) */
+    if (c.r == mdGroup.r && c.g == mdGroup.g) return (color_t){  64, 210, 240, 255 };
+    if (c.r == mdMuted.r && c.g == mdMuted.g) return (color_t){ 150, 185, 205, 255 };
+    return c;
 }
 
 /** Traffic light colour of a reading */
@@ -312,8 +320,57 @@ static void _ui_mdDrawGradSigBar(point_t pos, uint16_t width, uint16_t height,
     uint16_t barWidth = width - labelWidth;
     unsigned segs = (max > 0) ? max : 11u;
 
-    bool kw = (last_state.settings.uiTheme != 0);
-    color_t trackCol = kw ? (color_t){ 204, 130, 14, 255 } : mdTrack;
+    uint8_t th = last_state.settings.uiTheme;
+
+    if (th == 2) {
+        /* UV-K1 F4HWN IARU S-meter: "-93dBm S9" + 9 rising solid bars + 4 hollow red over-S9 bars */
+        int rssi = (int)last_state.rssi;
+        int sUnit = (rssi >= -93) ? 9 : ((rssi < -141) ? 0 : (rssi + 147) / 6);
+        int overDb = (rssi > -93) ? (rssi + 93) : 0;
+        if (overDb > 40) overDb = 40;
+        int overBars = overDb / 10;
+        int totalBars = sUnit + overBars; /* 0..13 */
+
+        char sBuf[16];
+        if (overBars == 0)
+            snprintf(sBuf, sizeof(sBuf), "%ddBm S%d", rssi, sUnit);
+        else
+            snprintf(sBuf, sizeof(sBuf), "%ddBm+%02d", rssi, overDb);
+        color_t txtCol = (overBars > 0) ? (color_t){ 248, 70, 70, 255 }
+                                        : (color_t){ 220, 248, 255, 255 };
+        point_t tp = { pos.x, (uint16_t)(pos.y + height) };
+        gfx_print(tp, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, txtCol, "%s", sBuf);
+
+        uint16_t bx = (uint16_t)(pos.x + 68);
+        uint16_t bw = (width > 68) ? (uint16_t)(width - 68) : 40;
+        const int nBars = 13;
+        for (int i = 0; i < nBars; i++) {
+            uint16_t x0 = (uint16_t)(bx + (uint32_t)i * bw / nBars);
+            uint16_t x1 = (uint16_t)(bx + (uint32_t)(i + 1) * bw / nBars);
+            uint16_t sw = (x1 > x0 + 1u) ? (uint16_t)(x1 - x0 - 1u) : 1u;
+            uint16_t bh = (i < 9) ? (uint16_t)(2 + ((height > 2 ? height - 2 : 1) * (i + 1)) / 9)
+                                  : height;
+            if (bh > height) bh = height;
+            uint16_t by = (uint16_t)(pos.y + height - bh);
+            point_t bp = { x0, by };
+            if (i < totalBars) {
+                if (i < 9) {
+                    color_t c = (i < 4) ? (color_t){ 64, 210, 240, 255 }
+                                        : (color_t){ 60, 235, 130, 255 };
+                    gfx_drawRect(bp, sw, bh, c, true);
+                } else {
+                    /* Iconic F4HWN hollow framed bar for +10..+40 over S9 */
+                    gfx_drawRect(bp, sw, bh, (color_t){ 248, 60, 60, 255 }, false);
+                }
+            } else {
+                point_t base = { x0, (uint16_t)(pos.y + height - 1) };
+                gfx_drawRect(base, sw, 1, (color_t){ 36, 58, 72, 255 }, true);
+            }
+        }
+        return;
+    }
+
+    color_t trackCol = (th == 1) ? (color_t){ 32, 32, 32, 255 } : mdTrack;
     color_t lblCol   = _ui_mdInk(mdMuted);
     gfx_print(text, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, lblCol, "SIG");
     if (value > segs)
@@ -325,9 +382,11 @@ static void _ui_mdDrawGradSigBar(point_t pos, uint16_t width, uint16_t height,
         uint16_t sw = (x1 > x0 + 1u) ? (uint16_t)(x1 - x0 - 1u) : 1u;
         color_t c = trackCol;
         if (i < value) {
-            if (kw) {
-                c = (i >= 9u) ? (color_t){ 155, 10, 0, 255 }
-                              : (color_t){   0,  0, 0, 255 };
+            if (th == 1) {
+                /* DM32 Dark clean RX green -> amber -> red */
+                c = (i < 8u) ? (color_t){ 40, 184, 72, 255 }
+                  : (i == 8u) ? (color_t){ 240, 168, 0, 255 }
+                              : (color_t){ 224, 32, 32, 255 };
             } else {
                 c = (i < 4u) ? colLow
                   : (i < 8u) ? colMid
@@ -340,7 +399,7 @@ static void _ui_mdDrawGradSigBar(point_t pos, uint16_t width, uint16_t height,
         if ((i % 2u == 0u) || (i == segs - 1u)) {
             point_t t0 = { x0, (uint16_t)(bar.y + height) };
             point_t t1 = { x0, (uint16_t)(bar.y + height + 1u) };
-            gfx_drawLine(t0, t1, kw ? (color_t){ 0, 0, 0, 255 } : lblCol);
+            gfx_drawLine(t0, t1, lblCol);
         }
     }
 }
@@ -349,19 +408,18 @@ void ui_drawVintageSmeter(point_t pos, uint16_t width, uint16_t height,
                           unsigned slevel, unsigned maxS, unsigned mark,
                           bool tx)
 {
-    bool kw = (last_state.settings.uiTheme != 0);
-    color_t dialBg     = kw ? (color_t){ 248, 174,  34, 255 }
-                            : (color_t){  18,  22,  30, 255 };
-    color_t dialBorder = kw ? (color_t){   0,   0,   0, 255 }
-                            : (color_t){ 195, 170, 110, 255 };
-    color_t arcNorm    = kw ? (color_t){   0,   0,   0, 255 }
-                            : (color_t){  74, 222, 128, 255 };
-    color_t arcOver    = kw ? (color_t){ 155,  10,   0, 255 }
-                            : (color_t){ 255,  55,  55, 255 };
-    color_t needleCol  = (slevel >= 9u)
-                             ? arcOver
-                             : (kw ? (color_t){   0,   0,   0, 255 }
-                                   : (color_t){ 255, 130,  45, 255 });
+    uint8_t th = last_state.settings.uiTheme;
+    color_t dialBg     = (th == 1) ? (color_t){  12,  12,  12, 255 }
+                       : (th == 2) ? (color_t){   8,  18,  28, 255 }
+                                   : (color_t){  18,  22,  30, 255 };
+    color_t dialBorder = (th == 1) ? (color_t){  72,  72,  72, 255 }
+                       : (th == 2) ? (color_t){  64, 210, 240, 255 }
+                                   : (color_t){ 195, 170, 110, 255 };
+    color_t arcNorm    = (th == 1) ? (color_t){  40, 184,  72, 255 }
+                       : (th == 2) ? (color_t){  64, 210, 240, 255 }
+                                   : (color_t){  74, 222, 128, 255 };
+    color_t arcOver    = (color_t){ 240,  55,  55, 255 };
+    color_t needleCol  = (slevel >= 9u) ? arcOver : (color_t){ 255, 150, 45, 255 };
 
     /* Slightly taller dial (+5 px upwards) for sharper scale & labels */
     if (pos.y > 5u) {
@@ -418,7 +476,7 @@ void ui_drawVintageSmeter(point_t pos, uint16_t width, uint16_t height,
     /* Squelch marker on arc */
     if (mark > 0u && mark <= maxS) {
         float ma = aMin + (aMax - aMin) * ((float)mark / (float)maxS);
-        color_t sqlCol = kw ? arcOver : yellow_fab413;
+        color_t sqlCol = yellow_fab413;
         point_t m0 = { (uint16_t)(cx + (r + 1.0f) * sinf(ma)),
                        (uint16_t)(cy - (r + 1.0f) * cosf(ma)) };
         point_t m1 = { (uint16_t)(cx + (r - 6.0f) * sinf(ma)),
@@ -467,15 +525,14 @@ void ui_drawPocsagSmeter(point_t pos, uint16_t width, uint16_t height,
     point_t bp = { pos.x, (uint16_t)(pos.y + 2u) };
     _ui_mdDrawGradSigBar(bp, width, barH, label, slevel, 11u);
     /* Red readout on the left when strong signal >= S9 */
-    bool kw = (last_state.settings.uiTheme != 0);
-    color_t sc = (slevel >= 9u)
-                     ? (color_t){ 248, 50, 50, 255 }
-                     : (kw ? (color_t){ 0, 0, 0, 255 } : color_white);
+    uint8_t th = last_state.settings.uiTheme;
+    color_t sc = (slevel >= 9u) ? (color_t){ 248, 50, 50, 255 } : color_white;
+    color_t bg = (th == 1) ? (color_t){ 0, 0, 0, 255 }
+               : (th == 2) ? (color_t){ 8, 16, 24, 255 }
+                           : (color_t){ 11, 36, 68, 255 };
     point_t sp = { pos.x, (uint16_t)(bp.y + barH - 1u) };
     point_t clr = { pos.x, bp.y };
-    gfx_drawRect(clr, (uint16_t)(label - 1u), (uint16_t)(barH + 1u),
-                 kw ? (color_t){ 242, 162, 22, 255 }
-                    : (color_t){ 11, 36, 68, 255 }, true);
+    gfx_drawRect(clr, (uint16_t)(label - 1u), (uint16_t)(barH + 1u), bg, true);
     if (slevel <= 9u)
         gfx_print(sp, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, sc, "S%u", slevel);
     else
@@ -495,11 +552,11 @@ static void _ui_mdBar(point_t pos, uint16_t width, uint16_t height,
     point_t bar = { (uint16_t)(pos.x + labelWidth), pos.y };
     uint16_t barWidth = width - labelWidth;
 
-    bool kw = (last_state.settings.uiTheme != 0);
+    uint8_t th = last_state.settings.uiTheme;
     gfx_print(text, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, _ui_mdInk(mdMuted), "%s",
               label);
     gfx_drawRect(bar, barWidth, height,
-                 kw ? (color_t){ 204, 130, 14, 255 } : mdTrack, true);
+                 (th == 1) ? (color_t){ 32, 32, 32, 255 } : mdTrack, true);
     if (value > max)
         value = max;
     if (value != 0)
@@ -574,10 +631,8 @@ static void _ui_mdMeter(const char *l1, unsigned v1, unsigned max1, color_t c1,
     pos.y += vol + gap;
 #endif
     _ui_mdBar(pos, width, bar, label, l1, v1, max1, c1);
-    if (mark > 0 && mark <= max1) {
-        color_t tickCol = (last_state.settings.uiTheme != 0)
-                              ? (color_t){ 170, 15, 10, 255 }
-                              : yellow_fab413;
+    if (mark > 0 && mark <= max1 && last_state.settings.uiTheme != 2) {
+        color_t tickCol = yellow_fab413;
         uint16_t x = pos.x + label + (width - label - 1) * mark / max1;
         point_t top = { x, (uint16_t)(pos.y - 1) };
         point_t bottom = { x, (uint16_t)(pos.y + bar) };
@@ -694,9 +749,10 @@ static void _ui_mdLines(point_t *big, point_t *small)
 static void _ui_mdDrawMemTitle(point_t big, color_t color,
                                const char *name, const char *freq)
 {
-    color_t memFreqCol = (last_state.settings.uiTheme != 0)
-                             ? (color_t){ 18, 10, 0, 255 }
-                             : (color_t){ 110, 210, 255, 255 };
+    uint8_t th = last_state.settings.uiTheme;
+    color_t memFreqCol = (th == 1) ? (color_t){ 168, 168, 168, 255 }
+                       : (th == 2) ? (color_t){  64, 210, 240, 255 }
+                                   : (color_t){ 110, 210, 255, 255 };
     point_t namePos = { big.x, (uint16_t)(big.y - 7) };
     _ui_mdBigLine(namePos, FONT_SIZE_12PT, 0, NULL, color, name, color);
     if (freq != NULL && freq[0] != '\0') {
@@ -753,12 +809,16 @@ static void _ui_drawFmInfo(void)
     size_t n = 0;
     char t[10], r[10];
 
-    snprintf(p[n].text, sizeof(p[n].text), "%s",
-             (ch->mode == OPMODE_AM) ? "AM" : "FM");
+    const char *mLbl = (ch->mode == OPMODE_AM)   ? "AM"
+                     : (ch->mode == OPMODE_AUTO) ? "AUTO"
+                     : (ch->bandwidth == BW_25)  ? "FM"
+                     : (ch->bandwidth == BW_6_25) ? "NFM+" : "NFM";
+    snprintf(p[n].text, sizeof(p[n].text), "%s", mLbl);
     p[n++].color = color_white;
 
     snprintf(p[n].text, sizeof(p[n].text), "%s",
-             (ch->bandwidth == BW_12_5) ? "12.5k" : "25k");
+             (ch->bandwidth == BW_25)   ? "25k" :
+             (ch->bandwidth == BW_6_25) ? "6.25k" : "12.5k");
     p[n++].color = mdMuted;
 
     _ui_toneName(t, sizeof(t), ch->fm.txTone, ch->txDcs, ch->txDcsInv);
@@ -830,6 +890,138 @@ void _ui_drawFmMain(ui_state_t *ui_state, bool memory)
     /* PTT, or VOX */
     bool tx = (rtx.opStatus == TX);
     bool rx = !tx && rtx_rxSquelchOpen();
+
+    if (last_state.settings.uiTheme == 2) {
+        /* ---------- UV-K1 F4HWN High-Density Main Display ---------- */
+        const color_t uvCyan  = {  64, 210, 240, 255 };
+        const color_t uvGreen = {  60, 240, 120, 255 };
+        const color_t uvRed   = { 248,  60,  60, 255 };
+        const color_t uvDim   = { 150, 185, 205, 255 };
+        const color_t uvFg    = tx ? uvRed : (rx ? uvGreen : (color_t){ 235, 248, 255, 255 });
+
+        bool rev = last_state.reverse && (ch->tx_frequency != ch->rx_frequency);
+        freq_t rxShow = ui_state->dw_holding ? last_state.settings.dwFreq
+                      : rev                  ? ch->tx_frequency
+                                             : ch->rx_frequency;
+        freq_t txShow = rev ? ch->rx_frequency : ch->tx_frequency;
+        freq_t fShow  = tx ? txShow : rxShow;
+
+        /* Row 1 inside card: inverted channel/VFO pill (left) + RX/TX state + Zone/EX pill (right) */
+        char leftPill[10];
+        if (memory)
+            snprintf(leftPill, sizeof(leftPill), "%04u", (unsigned)last_state.channel_number);
+        else
+            snprintf(leftPill, sizeof(leftPill), "VFO");
+        uint16_t lpw = (uint16_t)(strlen(leftPill) * 6 + 6);
+        point_t lpBox = { 6, (uint16_t)(layout.top_h + 6) };
+        gfx_drawRect(lpBox, lpw, 11, uvCyan, true);
+        point_t lpTxt = { (uint16_t)(lpBox.x + 3), (uint16_t)(lpBox.y + 9) };
+        gfx_print(lpTxt, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, color_black, "%s", leftPill);
+
+        /* Live RX / TX / AIR / AUTO tag right of left pill */
+        const char *stTag = tx ? "TX"
+                          : rx ? ((ch->mode == OPMODE_AM) ? "AIR" : "RX")
+                          : (ui_autoModeStatus() != NULL) ? ui_autoModeStatus()
+                          : (ch->mode == OPMODE_AM) ? "AIR" : "";
+        if (stTag[0] != '\0') {
+            point_t stP = { (uint16_t)(lpBox.x + lpw + 4), lpTxt.y };
+            color_t stC = tx ? uvRed : (rx ? uvGreen : yellow_fab413);
+            gfx_print(stP, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, stC, "%s", stTag);
+        }
+
+        /* Right top inverted pill: EX if scan_skip, else Zone name or ALL */
+        char rightPill[10] = "ALL";
+        if (memory && ch->scan_skip) {
+            snprintf(rightPill, sizeof(rightPill), "EX");
+        } else if (last_state.settings.activeZone != 0) {
+            uint8_t z = last_state.settings.activeZone;
+            uint8_t cz = zones_count();
+            const char *zn = (z <= cz) ? zones_getName((uint8_t)(z - 1U)) : NULL;
+            if (zn != NULL)
+                snprintf(rightPill, sizeof(rightPill), "%.4s", zn);
+            else
+                snprintf(rightPill, sizeof(rightPill), "Z%02u", (unsigned)z);
+        }
+        uint16_t rpw = (uint16_t)(strlen(rightPill) * 6 + 6);
+        point_t rpBox = { (uint16_t)(CONFIG_SCREEN_WIDTH - 6 - rpw), lpBox.y };
+        gfx_drawRect(rpBox, rpw, 11, (memory && ch->scan_skip) ? uvRed : uvCyan, true);
+        point_t rpTxt = { (uint16_t)(rpBox.x + 3), lpTxt.y };
+        gfx_print(rpTxt, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, color_black, "%s", rightPill);
+
+        /* Center: BIG_FREQ (145.500 large + 00 small) in VFO, or Name + full freq in MEM */
+        uint32_t mhz = (uint32_t)(fShow / 1000000U);
+        uint32_t khz = (uint32_t)((fShow % 1000000U) / 1000U);
+        uint32_t d10 = (uint32_t)((fShow % 1000U) / 10U);
+        if (memory) {
+            point_t nmP = { 0, (uint16_t)(layout.top_h + 36) };
+            gfx_print(nmP, FONT_SIZE_12PT, TEXT_ALIGN_CENTER, uvFg, "%.12s", ch->name);
+            point_t frP = { 0, (uint16_t)(layout.top_h + 52) };
+            gfx_print(frP, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, uvCyan,
+                      "%lu.%03lu%02lu MHz", (unsigned long)mhz,
+                      (unsigned long)khz, (unsigned long)d10);
+        } else {
+            char bigStr[12], smallStr[4];
+            snprintf(bigStr, sizeof(bigStr), "%lu.%03lu",
+                     (unsigned long)mhz, (unsigned long)khz);
+            snprintf(smallStr, sizeof(smallStr), "%02lu", (unsigned long)d10);
+            uint16_t bwBig = _ui_mdTextWidth(FONT_SIZE_16PT, bigStr);
+            uint16_t bwSml = _ui_mdTextWidth(FONT_SIZE_8PT, smallStr);
+            int x0 = ((int)CONFIG_SCREEN_WIDTH - (int)(bwBig + bwSml + 2)) / 2;
+            if (x0 < 6) x0 = 6;
+            point_t pBig = { (uint16_t)x0, (uint16_t)(layout.top_h + 44) };
+            point_t pSml = { (uint16_t)(x0 + bwBig + 2), (uint16_t)(layout.top_h + 44) };
+            gfx_print(pBig, FONT_SIZE_16PT, TEXT_ALIGN_LEFT, uvFg, "%s", bigStr);
+            gfx_print(pSml, FONT_SIZE_8PT, TEXT_ALIGN_LEFT, uvCyan, "%s", smallStr);
+        }
+
+        /* Full F4HWN radio parameter bar inside sub-strip */
+        const char *mStr = (ch->mode == OPMODE_AM)   ? "AM"
+                         : (ch->mode == OPMODE_AUTO) ? "AUT"
+                         : (ch->bandwidth == BW_25)  ? "FM"
+                         : (ch->bandwidth == BW_6_25) ? "NFM+" : "NFM";
+        const char *bwStr = (ch->bandwidth == BW_25)   ? "W"
+                          : (ch->bandwidth == BW_6_25) ? "N+" : "N";
+        const char *shStr = (ch->tx_frequency > ch->rx_frequency) ? "+"
+                          : (ch->tx_frequency < ch->rx_frequency) ? "-" : "";
+        char toneStr[10] = "";
+        if (ch->fm.txToneEn || ch->fm.rxToneEn) {
+            char tn[8];
+            bool useTx = ch->fm.txToneEn;
+            _ui_toneName(tn, sizeof(tn), useTx ? ch->fm.txTone : ch->fm.rxTone,
+                         useTx ? ch->txDcs : ch->rxDcs,
+                         useTx ? ch->txDcsInv : ch->rxDcsInv);
+            snprintf(toneStr, sizeof(toneStr), "%s%s",
+                     (useTx ? ch->txDcs : ch->rxDcs) ? "" : "CT", tn);
+        }
+        uint32_t stp = freq_steps[last_state.step_index];
+        char stpStr[10];
+        if (stp % 1000U == 0)
+            snprintf(stpStr, sizeof(stpStr), "%luK", (unsigned long)(stp / 1000U));
+        else
+            snprintf(stpStr, sizeof(stpStr), "%lu.%02luK",
+                     (unsigned long)(stp / 1000U), (unsigned long)((stp % 1000U) / 10U));
+
+        char paramRow[42];
+        if (toneStr[0] != '\0')
+            snprintf(paramRow, sizeof(paramRow), "%s %s%s %s %s SQ%u",
+                     mStr, bwStr, shStr, toneStr, stpStr, (unsigned)last_state.settings.sqlLevel);
+        else
+            snprintf(paramRow, sizeof(paramRow), "%s %s%s %luW %s SQ%u",
+                     mStr, bwStr, shStr, (unsigned long)(ch->power / 1000U),
+                     stpStr, (unsigned)last_state.settings.sqlLevel);
+
+        point_t pRow = { 0, (uint16_t)(CONFIG_SCREEN_HEIGHT - layout.bottom_h - layout.bottom_pad - 6) };
+        gfx_print(pRow, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, uvDim, "%s", paramRow);
+
+        unsigned slevel = rssiToSlevel(last_state.rssi);
+        unsigned sql = last_state.settings.sqlLevel * 11 / 15;
+        if (tx)
+            _ui_mdMeter("SIG", slevel, 11, uvRed, 0, "MIC", _ui_micBar(), 255, uvGreen);
+        else
+            _ui_mdMeter("SIG", slevel, 11, uvCyan, sql, "SQL", sql, 11, uvDim);
+        return;
+    }
+
     color_t color = tx ? mdTx : (rx ? mdVoice : color_white);
     point_t big, small;
     char text[40], freq[16];
@@ -4511,145 +4703,6 @@ void _ui_drawPocsagList(ui_state_t *ui_state)
               "OK:Lire  #:Eff  ESC:Ret");
 }
 #endif /* CONFIG_POCSAG */
-
-void _ui_drawWeatherMain(ui_state_t *ui_state, bool memory)
-{
-    (void)ui_state;
-    (void)memory;
-
-    char freq[16];
-    _ui_mdFreq(freq, sizeof(freq), last_state.channel.rx_frequency);
-
-    point_t l1 = layout.line1_pos;
-#if CONFIG_SCREEN_HEIGHT > 127
-    l1.y += 2;
-#endif
-    struct mdPiece p[2];
-    snprintf(p[0].text, sizeof(p[0].text), "METEO 433");
-    p[0].color = color_white;
-    snprintf(p[1].text, sizeof(p[1].text), "%s MHz", freq);
-    p[1].color = mdGroup;
-    _ui_mdPieces(l1, FONT_SIZE_6PT, p, 2);
-
-    uint8_t cnt = weather_count();
-    uint8_t fcnt = weather_frameCount();
-    if (cnt == 0u) {
-        point_t big, small;
-        _ui_mdLines(&big, &small);
-        uint32_t pk = 0, fl = 0;
-        weather_getLevels(&pk, &fl);
-        char diag[36];
-        snprintf(diag, sizeof(diag), "Pic:%lu Sol:%lu %lddBm",
-                 (unsigned long)pk, (unsigned long)fl, (long)last_state.rssi);
-        point_t namePos = { big.x, (uint16_t)(big.y - 7) };
-        _ui_mdBigLine(namePos, FONT_SIZE_12PT, 0, NULL, mdMuted,
-                      "Ecoute 433 MHz", mdMuted);
-        point_t dPos = { (uint16_t)(CONFIG_SCREEN_WIDTH / 2),
-                         (uint16_t)(big.y + 1) };
-        gfx_print(dPos, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, _ui_mdInk(mdGroup),
-                  "%s", diag);
-        char st[36];
-        snprintf(st, sizeof(st), "0:Hist(%u) #:Eff RX:%lu",
-                 (unsigned)fcnt, (unsigned long)weather_pulses());
-        _ui_mdSmallLine(small, mdMuted, st);
-    } else {
-        long long now = getTick();
-        point_t pos = { (uint16_t)(layout.horizontal_pad + 2),
-                        (uint16_t)(layout.top_h + 26) };
-        uint8_t show = (cnt > 4u) ? 4u : cnt;
-        for (uint8_t i = 0; i < show; i++) {
-            struct weatherReading r;
-            if (!weather_get(i, &r))
-                break;
-            const char *pname = (r.proto == WEATHER_PROTO_LACROSSE) ? "LAC"
-                              : (r.proto == WEATHER_PROTO_NEXUS)    ? "NEX"
-                              : (r.proto == WEATHER_PROTO_PROLOGUE) ? "PRL"
-                              : (r.proto == WEATHER_PROTO_TX141)    ? "TX1"
-                              : (r.proto == WEATHER_PROTO_ACURITE)  ? "ACU"
-                                                                    : "WH1";
-            int16_t tWhole = r.tempCx10 / 10;
-            int16_t tDec   = (r.tempCx10 < 0 ? -r.tempCx10 : r.tempCx10) % 10;
-            char humStr[8];
-            if (r.humidity <= 100u)
-                snprintf(humStr, sizeof(humStr), "%u%%", (unsigned)r.humidity);
-            else
-                snprintf(humStr, sizeof(humStr), "--");
-
-            long long ageS = (now - r.lastTick) / 1000;
-            char row[48];
-            snprintf(row, sizeof(row), "%s#%02X C%u %d.%dC %s %s %llds",
-                     pname, (unsigned)r.id, (unsigned)r.channel,
-                     (int)tWhole, (int)tDec, humStr,
-                     r.battOk ? "OK" : "LO", ageS);
-            gfx_print(pos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT,
-                      _ui_mdInk(i == 0 ? mdVoice : color_white), "%s", row);
-            pos.y += 12;
-        }
-    }
-
-    unsigned slevel = rssiToSlevel(last_state.rssi);
-    _ui_mdMeter("SIG", slevel, 11, _ui_mdTraffic(slevel, 7, 4), 0, "FRM",
-                (unsigned)fcnt * 10u, 255, mdGroup);
-}
-
-void _ui_drawWeatherList(ui_state_t *ui_state)
-{
-    gfx_clearScreen();
-    uint8_t count = weather_frameCount();
-    char title[28];
-    snprintf(title, sizeof(title), "Trames Meteo (%u)", (unsigned)count);
-    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-              color_white, "%s", title);
-
-    if (count == 0u) {
-        gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
-                  mdMuted, "Aucune trame");
-        point_t hint = { 0, (uint16_t)(CONFIG_SCREEN_HEIGHT - 2) };
-        gfx_print(hint, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, mdMuted,
-                  "ESC:Retour");
-        return;
-    }
-
-    if (ui_state->menu_selected >= count)
-        ui_state->menu_selected = (uint8_t)(count - 1u);
-
-    long long now = getTick();
-    uint16_t h   = gfx_getFontHeight(FONT_SIZE_8PT);
-    uint16_t hs  = gfx_getFontHeight(FONT_SIZE_6PT);
-    uint16_t row = h + hs + 6;
-    uint16_t rows = (CONFIG_SCREEN_HEIGHT - layout.top_h - 14) / row;
-    if (rows == 0)
-        rows = 1;
-    uint16_t first = _ui_listFirst(ui_state->menu_selected, rows, count);
-    point_t pos = { layout.horizontal_pad, (uint16_t)(layout.top_h + h + 4) };
-
-    for (uint8_t i = (uint8_t)first; i < count; i++) {
-        if (pos.y + hs + 10 > CONFIG_SCREEN_HEIGHT)
-            break;
-        struct weatherFrame f;
-        if (!weather_getFrame(i, &f))
-            break;
-        bool sel = (i == ui_state->menu_selected);
-        char age[16], head[36];
-        _ui_mdAge(age, sizeof(age), now - f.timestamp);
-        snprintf(head, sizeof(head), "%s  %s", f.head, age);
-        if (sel) {
-            point_t bar = { 0, (uint16_t)(pos.y - h + 2) };
-            gfx_drawRect(bar, CONFIG_SCREEN_WIDTH, row - 1, color_white, true);
-        }
-        color_t hc = (f.proto >= WEATHER_PROTO_RAW_OOK) ? mdGroup : mdVoice;
-        gfx_print(pos, FONT_SIZE_8PT, TEXT_ALIGN_LEFT,
-                  sel ? color_black : hc, "%s", head);
-        point_t sub = { layout.horizontal_pad, (uint16_t)(pos.y + hs + 2) };
-        gfx_print(sub, FONT_SIZE_6PT, TEXT_ALIGN_LEFT,
-                  sel ? color_black : color_white, "%s", f.body);
-        pos.y += row;
-    }
-
-    point_t hint = { 0, (uint16_t)(CONFIG_SCREEN_HEIGHT - 2) };
-    gfx_print(hint, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, mdMuted,
-              "#:Effacer  ESC:Ret");
-}
 
 #endif /* CONFIG_UI_FM_SCREEN || CONFIG_DMR_RX || CONFIG_P25 || CONFIG_YSF || CONFIG_DSTAR || CONFIG_SCAN */
 

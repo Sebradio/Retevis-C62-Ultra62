@@ -36,6 +36,7 @@ static void lcBytes(const struct dmrTxCall *c, uint8_t lc[12])
 {
     memset(lc, 0, 12);
     lc[0] = c->group ? DMR_FLCO_GROUP : DMR_FLCO_PRIVATE;
+    lc[1] = c->privacy ? 0x10u : 0x00u; /* Motorola / DMRA FID when private */
     lc[2] = c->privacy ? DMR_OPT_PRIVACY : 0;
     lc[3] = (uint8_t)(c->dst >> 16);
     lc[4] = (uint8_t)(c->dst >> 8);

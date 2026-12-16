@@ -67,6 +67,9 @@ typedef struct
     uint8_t         wordIdx;        /* 0..15 inside a batch  */
     uint8_t         missedSyncs;
     uint8_t         baudMode;
+    uint8_t         polMode;        /* 0=Auto, 1=Norm, 2=Inv */
+    uint8_t         fmtMode;        /* 0=Auto, 1=Alpha, 2=Num */
+    bool            clearOff;       /* false (default) = clear only, true = all */
     uint32_t        filterRic;
     uint32_t        rxCount;
     uint32_t        syncCount;
@@ -193,7 +196,11 @@ static void msg_flush(void)
     }
 
     bool useAlpha = false;
-    if (hasAlpha) {
+    if (ps.fmtMode == 1U) {
+        useAlpha = hasAlpha;
+    } else if (ps.fmtMode == 2U) {
+        useAlpha = false;
+    } else if (hasAlpha) {
         /* Check if decoded 7-bit ASCII looks like readable text */
         size_t printable = 0;
         for (uint8_t i = 0; i < ps.builder.alphaLen; i++) {
@@ -270,7 +277,7 @@ static void msg_flush(void)
         }
     }
 
-    if (isClear && (ps.filterRic == 0 || ps.filterRic == msg.ric)) {
+    if ((ps.clearOff || isClear) && (ps.filterRic == 0 || ps.filterRic == msg.ric)) {
         ps.history[ps.histHead] = msg;
         ps.histHead = (ps.histHead + 1U) % POCSAG_HISTORY_LEN;
         if (ps.histCount < POCSAG_HISTORY_LEN)
@@ -369,8 +376,8 @@ static void slicer_step(uint8_t idx, bool rawBit)
     s->bitCount++;
 
     if (!ps.synced) {
-        int errNorm = __builtin_popcount(s->shiftReg ^ POCSAG_SYNC_WORD);
-        int errInv  = __builtin_popcount(s->shiftReg ^ ~POCSAG_SYNC_WORD);
+        int errNorm = (ps.polMode == 2U) ? 99 : __builtin_popcount(s->shiftReg ^ POCSAG_SYNC_WORD);
+        int errInv  = (ps.polMode == 1U) ? 99 : __builtin_popcount(s->shiftReg ^ ~POCSAG_SYNC_WORD);
         if (errNorm <= POCSAG_MAX_SYNC_ERR || errInv <= POCSAG_MAX_SYNC_ERR) {
             ps.synced = true;
             ps.inverted = (errInv < errNorm);
@@ -417,9 +424,15 @@ static void slicer_step(uint8_t idx, bool rawBit)
 void pocsag_init(void)
 {
     uint8_t savedBaud = ps.baudMode;
+    uint8_t savedPol  = ps.polMode;
+    uint8_t savedFmt  = ps.fmtMode;
+    bool    savedClr  = ps.clearOff;
     uint32_t savedRic = ps.filterRic;
     memset(&ps, 0, sizeof(ps));
-    ps.baudMode = savedBaud;
+    ps.baudMode  = savedBaud;
+    ps.polMode   = savedPol;
+    ps.fmtMode   = savedFmt;
+    ps.clearOff  = savedClr;
     ps.filterRic = savedRic;
     bch_init();
 }
@@ -511,6 +524,25 @@ void pocsag_setFilterRic(uint32_t ric)
     ps.seq++;
 }
 
+void pocsag_setClearOnly(bool clearOnly)
+{
+    ps.clearOff = !clearOnly;
+    ps.seq++;
+}
+
+void pocsag_setPolMode(uint8_t polMode)
+{
+    ps.polMode = (polMode <= 2U) ? polMode : 0U;
+    ps.synced = false;
+    ps.seq++;
+}
+
+void pocsag_setFmtMode(uint8_t fmtMode)
+{
+    ps.fmtMode = (fmtMode <= 2U) ? fmtMode : 0U;
+    ps.seq++;
+}
+
 void pocsag_clearHistory(void)
 {
     ps.histHead = 0;
@@ -524,6 +556,9 @@ void pocsag_getStatus(pocsagStatus_t *out)
     if (!out)
         return;
     out->baudMode   = ps.baudMode;
+    out->polMode    = ps.polMode;
+    out->fmtMode    = ps.fmtMode;
+    out->clearOnly  = !ps.clearOff;
     out->synced     = ps.synced;
     out->inverted   = ps.inverted;
     out->activeBaud = ps.synced ? baudRates[ps.lockedIdx] : 0U;

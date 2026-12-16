@@ -90,7 +90,8 @@ enum uiScreen
     DSTAR_RECENT,
     DSTAR_REF_PICK,
     POCSAG_LIST,
-    WEATHER_LIST,
+    SETTINGS_AM_LAB,
+    SETTINGS_POCSAG,
     MENU_ZONES,
     ZONE_ACTION,
     ZONE_CHANNELS,
@@ -205,6 +206,9 @@ enum settingsItems
 #ifdef CONFIG_DSTAR
     S_DSTAR,
 #endif
+#ifdef CONFIG_POCSAG
+    S_POCSAG,
+#endif
     S_ACCESSIBILITY,
     S_RESET2DEFAULTS,
 };
@@ -311,6 +315,7 @@ enum settingsRadioItems
     R_NOISE_GATE,
     R_DIG_RX_BOOST,
     R_DIG_MIC_GAIN,
+    R_DIG_TX_DEV,
     R_STARTUP_SND,
     R_KEY_BEEP,
     R_P1_SHORT,
@@ -344,6 +349,35 @@ enum settingsFMItems
     FM_SAVE_CALLS,
 #endif
 };
+
+enum settingsAmLabItems
+{
+    AM_SQUELCH = 0,
+    AM_RF_FILT,
+    AM_AGC_MODE,
+    AM_RF_GAIN,
+    AM_DEMOD,
+    AM_AF_GAIN,
+    AM_AF_FILT,
+    AM_AFC,
+    AM_NOISE_GATE,
+    AM_COMPANDER,
+    AM_LAB_NUM
+};
+
+#ifdef CONFIG_POCSAG
+enum settingsPocsagItems
+{
+    POC_BAUD = 0,
+    POC_CLEAR_ONLY,
+    POC_POLARITY,
+    POC_FORMAT,
+    POC_RIC,
+    POC_MESSAGES,
+    POC_CLEAR_HIST,
+    POC_NUM
+};
+#endif
 
 #ifdef CONFIG_NXDN_RX
 enum settingsNxdnItems
@@ -966,5 +1000,12 @@ extern const color_t color_black;
 extern const color_t color_grey;
 extern const color_t color_white;
 extern const color_t yellow_fab413;
+
+void _ui_drawSettingsAmLab(ui_state_t *ui_state);
+#ifdef CONFIG_POCSAG
+void _ui_drawSettingsPocsag(ui_state_t *ui_state);
+#endif
+const char *ui_autoModeStatus(void);
+uint32_t ui_getRxTxTimerSec(bool *isTx);
 
 #endif /* UI_DEFAULT_H */
