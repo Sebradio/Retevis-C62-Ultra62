@@ -162,6 +162,21 @@ static inline rssi_t sql_levelToDbm(uint8_t level)
 }
 
 /**
+ * Convert squelch level (0..15) to dBm threshold for AM Aviation mode.
+ * With -6 dB RF gain and 8.33 kHz AM filter on BK4819, RSSI sits ~18-24 dB
+ * lower than FM: level 0 is always open (-160 dBm) and levels 1..15 span
+ * -132..-90 dBm in 3 dB steps.
+ */
+static inline rssi_t sql_amLevelToDbm(uint8_t level)
+{
+    if (level == 0u)
+        return -160;
+    if (level > 15u)
+        level = 15u;
+    return (rssi_t)(-132 + ((int)(level - 1u) * 3));
+}
+
+/**
  * Check whether a user callsign is configured (non-empty and not "N0CALL").
  */
 static inline bool callsign_isSet(const char *cs)

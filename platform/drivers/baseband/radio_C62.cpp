@@ -239,11 +239,92 @@ static bool flatTx(enum opmode mode)
     return flatMode(mode) || (mode == OPMODE_APRS);
 }
 
+static bool     tpGainSaved;
+static bool     tpGainActive;
+static uint16_t tpSavedR13;
+static uint16_t tpSavedR14;
+static uint16_t tpSavedR7E;
+static uint8_t  tpRfGainMode; /* 0=Auto, 1=Auto+6dB, 2=Fixe Max, 3=Fixe+6dB, 4=Fixe 0dB, 5=Fixe-12dB */
+
+static void applyTetrapolRfGain(void)
+{
+    if (!tpGainSaved) {
+        tpSavedR13  = BK4819_readReg(&c62_bk4819, BK4819_REG_13);
+        tpSavedR14  = BK4819_readReg(&c62_bk4819, BK4819_REG_14);
+        tpSavedR7E  = BK4819_readReg(&c62_bk4819, BK4819_REG_7E);
+        tpGainSaved = true;
+    }
+    uint16_t r7e = BK4819_readReg(&c62_bk4819, BK4819_REG_7E);
+    switch (tpRfGainMode) {
+        case 1: /* Auto +6dB (boosted AGC ceiling) */
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, r7e & ~0x8000u);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_13, 0x03FFu);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_14, 0x03BEu);
+            tpGainActive = true;
+            break;
+        case 2: /* Fixe Max (full LNA_S + LNA + MIX + PGA) */
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (r7e & ~0xF000u) | 0xB000u);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_13, 0x03FFu);
+            tpGainActive = true;
+            break;
+        case 3: /* Fixe +6dB */
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (r7e & ~0xF000u) | 0xB000u);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_13, 0x03BEu);
+            tpGainActive = true;
+            break;
+        case 4: /* Fixe 0dB */
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (r7e & ~0xF000u) | 0xB000u);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_13, 0x02BAu);
+            tpGainActive = true;
+            break;
+        case 5: /* Fixe -12dB */
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (r7e & ~0xF000u) | 0xB000u);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_13, 0x0198u);
+            tpGainActive = true;
+            break;
+        case 0:
+        default: /* Auto (stock BK4819 AGC) */
+            if (tpGainActive) {
+                BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (r7e & ~0xF000u) | (tpSavedR7E & 0xF000u));
+                BK4819_writeReg(&c62_bk4819, BK4819_REG_13, tpSavedR13);
+                BK4819_writeReg(&c62_bk4819, BK4819_REG_14, tpSavedR14);
+                tpGainActive = false;
+            }
+            break;
+    }
+}
+
+static void restoreTetrapolRfGain(void)
+{
+    if (!tpGainActive || !tpGainSaved)
+        return;
+    uint16_t r7e = BK4819_readReg(&c62_bk4819, BK4819_REG_7E);
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (r7e & ~0xF000u) | (tpSavedR7E & 0xF000u));
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_13, tpSavedR13);
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_14, tpSavedR14);
+    tpGainActive = false;
+}
+
+uint8_t radio_tetrapolRfGainGet(void)
+{
+    return tpRfGainMode;
+}
+
+void radio_tetrapolRfGainSet(uint8_t mode)
+{
+    tpRfGainMode = (uint8_t)(mode % 6u);
+#ifdef CONFIG_TETRAPOL
+    if (radioMode == OPMODE_TETRAPOL && radioStatus == RX)
+        applyTetrapolRfGain();
+#endif
+}
+
 /**
  * Restore the FM values saved by radio_setOpmode() and turn flat audio off.
  */
 static void restoreFmFields()
 {
+    restoreTetrapolRfGain();
     if (!flatFieldsApplied)
         return;
     for (size_t i = 0; i < ARRAY_SIZE(m17Fields); i++) {
@@ -311,6 +392,12 @@ static void applyM17Fields(bool transmit)
         uint16_t value = BK4819_readReg(&c62_bk4819, BK4819_REG_7E);
         BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (value & ~0x0007) | 0x0006);
     }
+#endif
+#ifdef CONFIG_TETRAPOL
+    if (!transmit && radioMode == OPMODE_TETRAPOL)
+        applyTetrapolRfGain();
+    else
+        restoreTetrapolRfGain();
 #endif
 }
 
@@ -449,16 +536,26 @@ static uint16_t amSavedR4A;
 static uint16_t amSavedR73;
 static uint16_t amSavedR7E;
 
+/*
+ * Validated AM Aviation profile (locked):
+ *   RF Filter: 8.33k default (adjustable 6.25k/8.33k/12.5k/18k/25k)
+ *   AGC: AutoRap (REG_49 = 0x1920, REG_14 = 0x0000, REG_7E<15> = 0)
+ *   RF Gain: -6 dB (REG_13 = 0x02BA)
+ *   Demod: AM Doux (REG_4A = 0x5040, REG_47 = 0x6740)
+ *   AF Gain: EC (REG_48 = 0xB3EC)
+ *   AF Filter: 300-3k (REG_2B RX bits cleared)
+ *   AFC: Off (REG_73<4> = 1), Noise gate: On (REG_28<8> = 1), Compander: Off
+ */
 static struct radioAmTune amTune = {
-    1, /* rfFilter: 8.33k */
-    0, /* agcMode: Auto Rapide */
-    4, /* rfGain: 0dB (0x03BE) */
-    0, /* demodMode: AM Std */
-    2, /* afGain: 0xB3CF */
-    0, /* afFilter: 300-3k */
-    0, /* afcOff: AFC Off */
-    1, /* noiseGate: On */
-    0, /* compander: Off */
+    1, /* rfFilter: 8.33k (user-adjustable) */
+    0, /* agcMode: AutoRap (locked) */
+    3, /* rfGain: -6dB 0x02BA (locked) */
+    2, /* demodMode: AM Doux 0x5040 (locked) */
+    6, /* afGain: EC 0xB3EC (locked) */
+    0, /* afFilter: 300-3k (locked) */
+    0, /* afcOff: AFC Off (locked) */
+    1, /* noiseGate: On (locked) */
+    0, /* compander: Off (locked) */
 };
 
 struct radioAmTune *radio_amTuneGet(void)
@@ -469,51 +566,28 @@ struct radioAmTune *radio_amTuneGet(void)
 static void applyAmRegs(void)
 {
     static const uint16_t rfFiltTbl[5] = { 0x4858u, 0x4858u, 0x4008u, 0x4028u, 0x7E28u };
-    static const uint16_t agc49Tbl[4]  = { 0x1920u, 0x2A38u, 0x1D28u, 0x1920u };
-    static const uint16_t rfGainTbl[6] = { 0x0010u, 0x0054u, 0x0198u, 0x02BAu, 0x03BEu, 0x03FFu };
-    static const uint16_t afGainTbl[8] = { 0xB3C1u, 0xB3C8u, 0xB3CFu, 0xB3D6u,
-                                           0xB3DDu, 0xB3E4u, 0xB3ECu, 0xB3F4u };
     uint8_t rf = amTune.rfFilter < 5 ? amTune.rfFilter : 1;
-    uint8_t ag = amTune.agcMode < 4 ? amTune.agcMode : 0;
-    uint8_t rg = amTune.rfGain < 6 ? amTune.rfGain : 4;
-    uint8_t dm = amTune.demodMode < 4 ? amTune.demodMode : 0;
-    uint8_t af = amTune.afGain < 8 ? amTune.afGain : 2;
-    uint8_t fl = amTune.afFilter < 4 ? amTune.afFilter : 0;
 
-    /* REG_73<4>: 1 = AFC Off, 0 = AFC On */
-    BK4819_writeReg(&c62_bk4819, BK4819_REG_73,
-                    amTune.afcOff ? (amSavedR73 & ~0x0010u)
-                                  : (amSavedR73 | 0x0010u));
-    /* REG_4A: AM demod threshold/gain */
-    BK4819_writeReg(&c62_bk4819, BK4819_REG_4A,
-                    (dm == 2) ? 0x5040u : 0x5450u);
-    /* REG_7E: Auto AGC vs Fixe (bit 15 = 1, fix idx 3) */
-    if (ag == 3)
-        BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (amSavedR7E & ~0xF000u) | 0xB000u);
-    else
-        BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (amSavedR7E & ~0x8000u));
-    BK4819_writeReg(&c62_bk4819, BK4819_REG_13, rfGainTbl[rg]);
+    /* AFC Off (REG_73<4> = 1) */
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_73, amSavedR73 | 0x0010u);
+    /* AM Doux demod threshold (REG_4A = 0x5040) */
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_4A, 0x5040u);
+    /* AutoRap AGC (REG_7E<15> = 0, REG_13 = -6dB, REG_14 = 0, REG_49 = 0x1920) */
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, amSavedR7E & ~0x8000u);
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_13, 0x02BAu);
     BK4819_writeReg(&c62_bk4819, BK4819_REG_14, 0x0000u);
-    BK4819_writeReg(&c62_bk4819, BK4819_REG_49, agc49Tbl[ag]);
-    uint16_t r43 = rfFiltTbl[rf];
-    if (dm == 1)
-        r43 |= 0x0004u; /* +6 dB post-demod */
-    BK4819_writeReg(&c62_bk4819, BK4819_REG_43, r43);
-    /* REG_2B: AF filter bypass bits <2:0> RX LPF/HPF/deemph */
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_49, 0x1920u);
+    /* Adjustable RF filter bandwidth (default 8.33 kHz = 0x4858) */
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_43, rfFiltTbl[rf]);
+    /* AF filter: 300-3k voice bandpass */
     uint16_t r2b = BK4819_readReg(&c62_bk4819, BK4819_REG_2B) & ~0x0707u;
-    if (fl == 1)      r2b |= 0x0100u; /* RX LPF bypass */
-    else if (fl == 2) r2b |= 0x0200u; /* RX HPF bypass */
-    else if (fl == 3) r2b |= 0x0707u; /* Flat */
     BK4819_writeReg(&c62_bk4819, BK4819_REG_2B, r2b);
-    BK4819_writeReg(&c62_bk4819, BK4819_REG_48, afGainTbl[af]);
-    BK4819_writeReg(&c62_bk4819, BK4819_REG_28,
-                    amTune.noiseGate ? (amSavedR28 | 0x0100u)
-                                     : (amSavedR28 & ~0x0100u));
-    /* REG_31<3>: compander enable (0=off, 1=RX, 2=RX+TX) */
-    uint16_t r31 = amSavedR31 & ~0x0008u;
-    if (amTune.compander != 0)
-        r31 |= 0x0008u;
-    BK4819_writeReg(&c62_bk4819, BK4819_REG_31, r31);
+    /* AF Gain: EC (0xB3EC) */
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_48, 0xB3ECu);
+    /* Noise gate: On (REG_28<8> = 1) */
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_28, amSavedR28 | 0x0100u);
+    /* Compander: Off (REG_31<3> = 0) */
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_31, amSavedR31 & ~0x0008u);
 }
 
 void radio_amTuneApply(void)
@@ -521,10 +595,6 @@ void radio_amTuneApply(void)
     if (radioMode != OPMODE_AM || radioStatus != RX)
         return;
     applyAmRegs();
-    if (amTune.demodMode == 3)
-        bk4819_set_modulation(&c62_bk4819, true);
-    else
-        BK4819_writeReg(&c62_bk4819, BK4819_REG_47, 0x6740u);
 }
 
 static void restoreAmFields()

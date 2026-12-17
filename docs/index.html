@@ -439,6 +439,11 @@
             <label class="file-picker-btn btn-sm-pad" for="ch-import-input" title="Importer .h, channels.bin, backup.bin, CHIRP CSV, ou RadioID CSV">Importer .h / .bin / .csv</label>
             <input type="file" id="ch-import-input" accept=".h,.txt,.bin,.csv,text/csv,application/octet-stream" class="sr-only">
             <button type="button" id="btn-ch-add" class="btn btn-primary btn-sm">+ Ajouter Canal</button>
+            <button type="button" id="btn-zone-tab" class="btn btn-secondary btn-sm">+ Ajouter Zone</button>
+            <select id="zone-filter-select" class="ch-select sort-select" aria-label="Filtrer par zone">
+              <option value="__ALL__">Toutes les zones</option>
+              <option value="__NONE__">Sans zone</option>
+            </select>
             <select id="ch-sort-select" class="ch-select sort-select" aria-label="Trier les canaux">
               <option value="">Trier par&hellip;</option>
               <option value="name">Nom</option>
@@ -450,19 +455,16 @@
           <div id="ch-size-badge" class="size-badge" aria-live="polite">0 channels &middot; 0 B / 64 KB</div>
         </div>
 
-        <!-- Zones Bar -->
-        <div class="editor-toolbar" style="margin-top:6px;">
-          <div class="editor-toolbar-left">
-            <span class="mono-muted" style="font-weight:600;">Zones :</span>
-            <select id="zone-filter-select" class="ch-select sort-select" aria-label="Filtrer par zone">
-              <option value="__ALL__">Toutes les zones</option>
-              <option value="__NONE__">Sans zone</option>
-            </select>
-            <input type="text" id="zone-assign-input" class="ch-input" list="zone-suggestions" maxlength="16" placeholder="Nom de zone (ex: PMR, DMR)" style="width:170px;">
-            <button type="button" id="btn-zone-assign" class="btn btn-secondary btn-sm">Assigner</button>
-            <button type="button" id="btn-zone-rename" class="btn btn-secondary btn-sm">Renommer</button>
-            <button type="button" id="btn-zone-delete" class="btn btn-danger-outline btn-sm">Supprimer zone</button>
+        <!-- Collapsible Zone Manager Tab -->
+        <div id="zone-manager-panel" class="editor-toolbar hidden" style="margin-top:8px; padding:10px 12px; border:1px solid rgba(99,140,255,0.28); border-radius:10px; background:rgba(20,28,44,0.65); flex-wrap:wrap; gap:8px;">
+          <div class="editor-toolbar-left" style="flex-wrap:wrap; gap:8px;">
+            <span class="mono-muted" style="font-weight:600;">Gestion des zones :</span>
+            <input type="text" id="zone-assign-input" class="ch-input" maxlength="16" placeholder="Nom de zone (ex: PMR, Avia, DMR)" style="width:210px;">
+            <button type="button" id="btn-zone-create" class="btn btn-primary btn-sm">Créer la zone</button>
+            <button type="button" id="btn-zone-rename" class="btn btn-secondary btn-sm" title="Renomme la zone sélectionnée dans le filtre">Renommer</button>
+            <button type="button" id="btn-zone-delete" class="btn btn-danger-outline btn-sm" title="Supprime la zone sélectionnée dans le filtre">Supprimer</button>
           </div>
+          <div id="zone-pills-list" class="mono-muted" style="width:100%; display:flex; flex-wrap:wrap; gap:6px; font-size:12px;"></div>
         </div>
 
         <div id="ch-validation-error" class="inline-error hidden" role="alert"></div>
@@ -474,12 +476,12 @@
             <thead>
               <tr>
                 <th class="col-idx">#</th>
-                <th class="col-zone">Zone</th>
                 <th class="col-name">Nom</th>
                 <th class="col-mode">Mode</th>
                 <th class="col-freq">RX (MHz)</th>
                 <th class="col-tx">TX / Mode</th>
                 <th class="col-details">Détails</th>
+                <th class="col-zone">Zone</th>
                 <th class="col-actions" aria-label="Actions">Actions</th>
               </tr>
             </thead>

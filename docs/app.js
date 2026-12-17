@@ -107,6 +107,7 @@ const chState = {
   compiledBytes: null,
   compileError: null,
   saveTimer: null,
+  customZones: new Set(),
 };
 
 const monitor = {
@@ -2155,24 +2156,44 @@ function renderChannelsTable() {
   const modeOptsHtml = (selectedKey) =>
     CHANNEL_MODES.map((m) => `<option value="${m.value}"${m.value === selectedKey ? ' selected' : ''}>${m.label}</option>`).join('');
 
-  const zoneSet = new Set();
+  const zoneSet = new Set(chState.customZones);
+  const zoneCounts = new Map();
   channels.forEach((c) => {
     const z = String(c.zone ?? '').trim();
-    if (z) zoneSet.add(z);
+    if (z) {
+      zoneSet.add(z);
+      zoneCounts.set(z, (zoneCounts.get(z) || 0) + 1);
+    }
   });
+  const sortedZones = Array.from(zoneSet);
   const dl = document.getElementById('zone-suggestions');
   if (dl) {
-    dl.innerHTML = Array.from(zoneSet).map((z) => `<option value="${escapeHtml(z)}">`).join('');
+    dl.innerHTML = sortedZones.map((z) => `<option value="${escapeHtml(z)}">`).join('');
+  }
+  const pillsEl = document.getElementById('zone-pills-list');
+  if (pillsEl) {
+    if (sortedZones.length === 0) {
+      pillsEl.innerHTML = '<span>Aucune zone créée — saisis un nom ci-dessus puis clique sur <strong>Créer la zone</strong>.</span>';
+    } else {
+      pillsEl.innerHTML = sortedZones.map((z) => {
+        const cnt = zoneCounts.get(z) || 0;
+        return `<span style="padding:2px 8px; border-radius:999px; background:rgba(99,140,255,0.16); border:1px solid rgba(99,140,255,0.35); color:#dbe7ff;">${escapeHtml(z)} <strong>(${cnt})</strong></span>`;
+      }).join('');
+    }
   }
   const zFilterEl = document.getElementById('zone-filter-select');
   const activeFilter = zFilterEl ? zFilterEl.value : '__ALL__';
   if (zFilterEl) {
     const prev = zFilterEl.value;
     zFilterEl.innerHTML = '<option value="__ALL__">Toutes les zones</option><option value="__NONE__">Sans zone</option>'
-      + Array.from(zoneSet).map((z) => `<option value="${escapeHtml(z)}">${escapeHtml(z)}</option>`).join('');
+      + sortedZones.map((z) => `<option value="${escapeHtml(z)}">${escapeHtml(z)}</option>`).join('');
     if (prev && Array.from(zFilterEl.options).some((o) => o.value === prev))
       zFilterEl.value = prev;
   }
+
+  const zoneOptsHtml = (selectedZone) =>
+    '<option value="">--</option>'
+    + sortedZones.map((z) => `<option value="${escapeHtml(z)}"${z === selectedZone ? ' selected' : ''}>${escapeHtml(z)}</option>`).join('');
 
   channels.forEach((ch, idx) => {
     const chZone = String(ch.zone ?? '').trim();
@@ -2183,9 +2204,6 @@ function renderChannelsTable() {
     tr.dataset.chIndex = String(idx);
     tr.innerHTML = `
       <td class="col-idx">${idx + 1}</td>
-      <td class="col-zone">
-        <input type="text" class="ch-input" data-field="zone" list="zone-suggestions" maxlength="16" value="${escapeHtml(ch.zone ?? '')}" placeholder="Zone">
-      </td>
       <td class="col-name">
         <input type="text" class="ch-input" data-field="name" maxlength="16" value="${escapeHtml(ch.name)}" placeholder="Channel name">
       </td>
@@ -2197,6 +2215,9 @@ function renderChannelsTable() {
       </td>
       <td class="col-tx">${renderChannelTxCell(ch)}</td>
       <td class="col-details">${renderChannelDetailsCell(ch)}</td>
+      <td class="col-zone">
+        <select class="ch-select" data-field="zone" aria-label="Zone du canal ${idx + 1}">${zoneOptsHtml(chZone)}</select>
+      </td>
       <td class="col-actions">
         <div class="row-actions">
           <button type="button" class="btn-row-act" data-action="move-up" title="Move up" aria-label="Move channel ${idx + 1} up"${idx === 0 ? ' disabled' : ''}>&uarr;</button>
@@ -2233,7 +2254,8 @@ function handleChannelTableEvent(e) {
 
   if (field === 'zone') {
     ch.zone = e.target.value;
-    updateChannelCompileStatus();
+    if (ch.zone) chState.customZones.add(ch.zone);
+    renderChannelsTable();
     return;
   }
 
@@ -4355,23 +4377,40 @@ function init() {
       renderChannelsTable();
     });
   }
-  const btnZoneAssign = $('btn-zone-assign');
-  if (btnZoneAssign) {
-    btnZoneAssign.addEventListener('click', () => {
-      const zName = String($('zone-assign-input')?.value ?? '').trim();
-      const filterVal = zFilter ? zFilter.value : '__ALL__';
-      saveUndoSnapshot();
-      let n = 0;
-      chState.model.channels.forEach((ch) => {
-        const cur = String(ch.zone ?? '').trim();
-        if (filterVal === '__NONE__' && cur !== '') return;
-        if (filterVal !== '__ALL__' && filterVal !== '__NONE__' && cur !== filterVal) return;
-        ch.zone = zName;
-        n++;
-      });
-      renderChannelsTable();
-      updateChannelCompileStatus();
-      showChResultWithUndo('success', `<div class="result-title">${n} canal(aux) assigné(s) à "${escapeHtml(zName || 'Sans zone')}"</div>`);
+  const btnZoneTab = $('btn-zone-tab');
+  const zonePanel = $('zone-manager-panel');
+  if (btnZoneTab && zonePanel) {
+    btnZoneTab.addEventListener('click', () => {
+      zonePanel.classList.toggle('hidden');
+      if (!zonePanel.classList.contains('hidden')) {
+        const inp = $('zone-assign-input');
+        if (inp) inp.focus();
+      }
+    });
+  }
+  const createZoneFromInput = () => {
+    const inp = $('zone-assign-input');
+    const zName = String(inp?.value ?? '').trim();
+    if (!zName) {
+      if (inp) inp.focus();
+      return;
+    }
+    chState.customZones.add(zName);
+    if (inp) inp.value = '';
+    renderChannelsTable();
+    showChResultWithUndo('success', `<div class="result-title">Zone "${escapeHtml(zName)}" ajoutée — sélectionne-la dans le menu Zone après Détails.</div>`);
+  };
+  const btnZoneCreate = $('btn-zone-create');
+  if (btnZoneCreate) {
+    btnZoneCreate.addEventListener('click', createZoneFromInput);
+  }
+  const zoneInput = $('zone-assign-input');
+  if (zoneInput) {
+    zoneInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        createZoneFromInput();
+      }
     });
   }
   const btnZoneRename = $('btn-zone-rename');
@@ -4388,7 +4427,10 @@ function init() {
           n++;
         }
       });
-      if (zFilter) zFilter.value = '__ALL__';
+      chState.customZones.delete(oldZ);
+      chState.customZones.add(newZ);
+      if (zFilter) zFilter.value = newZ;
+      if ($('zone-assign-input')) $('zone-assign-input').value = '';
       renderChannelsTable();
       updateChannelCompileStatus();
       showChResultWithUndo('success', `<div class="result-title">Zone "${escapeHtml(oldZ)}" renommée en "${escapeHtml(newZ)}" (${n} canaux)</div>`);
@@ -4407,6 +4449,7 @@ function init() {
           n++;
         }
       });
+      chState.customZones.delete(oldZ);
       if (zFilter) zFilter.value = '__ALL__';
       renderChannelsTable();
       updateChannelCompileStatus();

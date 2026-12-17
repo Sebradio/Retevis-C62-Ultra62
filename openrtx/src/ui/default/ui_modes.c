@@ -603,6 +603,68 @@ static unsigned _ui_micBar(void)
 
 #if defined(CONFIG_UI_FM_SCREEN) || defined(CONFIG_DMR_RX) \
     || defined(CONFIG_P25) || defined(CONFIG_YSF) || defined(CONFIG_DSTAR)
+static void _ui_mdDrawTxMeter(point_t pos, uint16_t width, uint16_t height,
+                              unsigned micVal, unsigned micMax)
+{
+    static const color_t colGreen = {  60, 235, 130, 255 };
+    static const color_t colAmber = { 250, 180,  19, 255 };
+    static const color_t colRed   = { 244,  62,  62, 255 };
+    const uint16_t gap = 3;
+    uint16_t barH = (height > gap) ? (uint16_t)((height - gap) / 2) : 6;
+    if (barH < 5)
+        barH = 5;
+
+    uint8_t th = last_state.settings.uiTheme;
+    color_t trackCol = (th == 1) ? (color_t){ 32, 32, 32, 255 } : mdTrack;
+
+    /* Label column width ("TX 5W" or "2.5W") */
+    uint16_t labelW = gfx_getTextWidth(FONT_SIZE_5PT, "2.5W") + 5;
+    uint16_t barW = (width > labelW) ? (uint16_t)(width - labelW) : 40;
+    const unsigned segs = 12u;
+
+    /* Bar 1: TX Power bargraph (1W -> 4/12, 2.5W -> 8/12, 5W -> 12/12) */
+    uint32_t mw = last_state.channel.power;
+    char pwrLbl[8];
+    if (mw >= 4500u)
+        snprintf(pwrLbl, sizeof(pwrLbl), "TX5W");
+    else if (mw >= 2000u)
+        snprintf(pwrLbl, sizeof(pwrLbl), "2.5W");
+    else
+        snprintf(pwrLbl, sizeof(pwrLbl), "TX1W");
+    unsigned pwrSegs = (mw >= 4500u) ? 12u : ((mw >= 2000u) ? 8u : 4u);
+
+    point_t t1 = { pos.x, (uint16_t)(pos.y + barH) };
+    gfx_print(t1, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, colRed, "%s", pwrLbl);
+    for (unsigned i = 0; i < segs; i++) {
+        uint16_t x0 = (uint16_t)(pos.x + labelW + (uint32_t)i * barW / segs);
+        uint16_t x1 = (uint16_t)(pos.x + labelW + (uint32_t)(i + 1u) * barW / segs);
+        uint16_t sw = (x1 > x0 + 1u) ? (uint16_t)(x1 - x0 - 1u) : 1u;
+        color_t c = trackCol;
+        if (i < pwrSegs)
+            c = (i < 4u) ? colAmber : colRed;
+        point_t sp = { x0, pos.y };
+        gfx_drawRect(sp, sw, barH, c, true);
+    }
+
+    /* Bar 2: Live Microphone modulation VU-meter */
+    uint16_t y2 = (uint16_t)(pos.y + barH + gap);
+    point_t t2 = { pos.x, (uint16_t)(y2 + barH) };
+    gfx_print(t2, FONT_SIZE_5PT, TEXT_ALIGN_LEFT, _ui_mdInk(color_white), "MIC");
+    unsigned micSegs = (micMax > 0u) ? ((micVal * segs + micMax / 2u) / micMax) : 0u;
+    if (micSegs > segs)
+        micSegs = segs;
+    for (unsigned i = 0; i < segs; i++) {
+        uint16_t x0 = (uint16_t)(pos.x + labelW + (uint32_t)i * barW / segs);
+        uint16_t x1 = (uint16_t)(pos.x + labelW + (uint32_t)(i + 1u) * barW / segs);
+        uint16_t sw = (x1 > x0 + 1u) ? (uint16_t)(x1 - x0 - 1u) : 1u;
+        color_t c = trackCol;
+        if (i < micSegs)
+            c = (i < 7u) ? colGreen : ((i < 10u) ? colAmber : colRed);
+        point_t sp = { x0, y2 };
+        gfx_drawRect(sp, sw, barH, c, true);
+    }
+}
+
 /**
  * The meter: a thin volume bar, then two readings.
  *
@@ -617,9 +679,12 @@ static void _ui_mdMeter(const char *l1, unsigned v1, unsigned max1, color_t c1,
     const uint16_t gap = 3;
 
     _ui_mdMeterArea(&pos, &width, &height);
+    if (strcmp(l2, "MIC") == 0) {
+        _ui_mdDrawTxMeter(pos, width, height, v2, max2);
+        return;
+    }
     if (last_state.settings.smeterStyle && (strcmp(l1, "SIG") == 0)) {
-        ui_drawVintageSmeter(pos, width, height, v1, max1, mark,
-                             (strcmp(l2, "MIC") == 0));
+        ui_drawVintageSmeter(pos, width, height, v1, max1, mark, false);
         return;
     }
     uint16_t label = gfx_getTextWidth(FONT_SIZE_5PT, "VOL") + 4;

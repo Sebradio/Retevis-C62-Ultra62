@@ -1904,8 +1904,8 @@ int _ui_getChannelName(char *buf, uint8_t max_len, uint8_t index)
  * Menu > Channels, by mode: first the modes that have channels, then the
  * channels of the one picked. Analog is FM.
  */
-static const uint8_t channelModes[] = { OPMODE_FM, OPMODE_DMR, OPMODE_M17,
-                                        OPMODE_TETRA,
+static const uint8_t channelModes[] = { OPMODE_FM, OPMODE_AM, OPMODE_AUTO,
+                                        OPMODE_DMR, OPMODE_M17, OPMODE_TETRA,
 #ifdef CONFIG_NXDN_RX
                                         OPMODE_NXDN,
 #endif
@@ -1918,8 +1918,15 @@ static const uint8_t channelModes[] = { OPMODE_FM, OPMODE_DMR, OPMODE_M17,
 #ifdef CONFIG_DSTAR
                                         OPMODE_DSTAR,
 #endif
+#ifdef CONFIG_POCSAG
+                                        OPMODE_POCSAG,
+#endif
+#ifdef CONFIG_TETRAPOL
+                                        OPMODE_TETRAPOL,
+#endif
                                       };
-static const char *channelModeNames[] = { "Analog", "DMR", "M17", "TETRA",
+static const char *channelModeNames[] = { "Analog", "AM Avia", "AUTO",
+                                          "DMR", "M17", "TETRA",
 #ifdef CONFIG_NXDN_RX
                                           "NXDN",
 #endif
@@ -1931,6 +1938,12 @@ static const char *channelModeNames[] = { "Analog", "DMR", "M17", "TETRA",
 #endif
 #ifdef CONFIG_DSTAR
                                           "D-STAR",
+#endif
+#ifdef CONFIG_POCSAG
+                                          "POCSAG",
+#endif
+#ifdef CONFIG_TETRAPOL
+                                          "TETRAPOL",
 #endif
                                         };
 #define CHANNEL_MODES (sizeof(channelModes) / sizeof(channelModes[0]))
@@ -4136,18 +4149,10 @@ void _ui_drawZoneName(ui_state_t *ui_state)
               "OK:Valider  ESC:Annuler");
 }
 
-/* ---------- Menu > Reglages > AM Avia (10 reglages BK4819 en direct) ---------- */
+/* ---------- Menu > Reglages > AM Avia (Squelch + Bande passante) ---------- */
 static const char *const amLabItems[AM_LAB_NUM] = {
     "Squelch",
-    "Filtre RF",
-    "Mode AGC",
-    "Gain RF",
-    "Demod",
-    "Gain AF",
-    "Filtre AF",
-    "AFC",
-    "Noise gate",
-    "Compander",
+    "Bande pass.",
 };
 
 static int _ui_amLabEntry(char *buf, uint8_t max_len, uint8_t index)
@@ -4163,25 +4168,22 @@ static int _ui_amLabValue(char *buf, uint8_t max_len, uint8_t index)
     if (index >= AM_LAB_NUM)
         return -1;
     const struct radioAmTune *at = radio_amTuneGet();
-    static const char *const rfNames[5]  = { "6.25k", "8.33k", "12.5k", "18k", "25k" };
-    static const char *const agcNames[4] = { "AutoRap", "AutoStd", "AutoDx", "Fixe" };
-    static const char *const rgNames[6]  = { "-36dB", "-24dB", "-12dB", "-6dB", "0dB", "Max" };
-    static const char *const dmNames[4]  = { "AM Std", "AM+6dB", "AM Doux", "FM test" };
-    static const char *const afNames[8]  = { "C1", "C8", "CF", "D6", "DD", "E4", "EC", "F4" };
-    static const char *const flNames[4]  = { "300-3k", "LPF off", "HPF off", "Plat" };
-    static const char *const cpNames[3]  = { "Off", "RX", "RX+TX" };
+    static const char *const rfNames[5] = { "6.25k", "8.33k", "12.5k", "18k", "25k" };
     switch (index) {
-        case AM_SQUELCH:    sniprintf(buf, max_len, "S%u", (unsigned)last_state.settings.sqlLevel); break;
-        case AM_RF_FILT:    sniprintf(buf, max_len, "%s", rfNames[at->rfFilter % 5u]); break;
-        case AM_AGC_MODE:   sniprintf(buf, max_len, "%s", agcNames[at->agcMode % 4u]); break;
-        case AM_RF_GAIN:    sniprintf(buf, max_len, "%s", rgNames[at->rfGain % 6u]); break;
-        case AM_DEMOD:      sniprintf(buf, max_len, "%s", dmNames[at->demodMode % 4u]); break;
-        case AM_AF_GAIN:    sniprintf(buf, max_len, "%s", afNames[at->afGain % 8u]); break;
-        case AM_AF_FILT:    sniprintf(buf, max_len, "%s", flNames[at->afFilter % 4u]); break;
-        case AM_AFC:        sniprintf(buf, max_len, "%s", at->afcOff ? "On" : "Off"); break;
-        case AM_NOISE_GATE: sniprintf(buf, max_len, "%s", at->noiseGate ? "On" : "Off"); break;
-        case AM_COMPANDER:  sniprintf(buf, max_len, "%s", cpNames[at->compander % 3u]); break;
-        default:            buf[0] = '\0'; break;
+        case AM_SQUELCH:
+            if (last_state.settings.sqlLevel == 0u)
+                sniprintf(buf, max_len, "S0 (Ouv.)");
+            else
+                sniprintf(buf, max_len, "S%u %ddB",
+                          (unsigned)last_state.settings.sqlLevel,
+                          (int)sql_amLevelToDbm(last_state.settings.sqlLevel));
+            break;
+        case AM_RF_FILT:
+            sniprintf(buf, max_len, "%s", rfNames[at->rfFilter % 5u]);
+            break;
+        default:
+            buf[0] = '\0';
+            break;
     }
     return 0;
 }
@@ -4193,6 +4195,33 @@ void _ui_drawSettingsAmLab(ui_state_t *ui_state)
               color_white, "AM Avia (%ddBm)", (int)rtx_getRssi());
     _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
                           _ui_amLabEntry, _ui_amLabValue);
+}
+
+/* ---------- Menu > Reglages > Touches # (# + 1..9 programmables) ---------- */
+static int _ui_hashKeyEntry(char *buf, uint8_t max_len, uint8_t index)
+{
+    if (index >= 9u)
+        return -1;
+    sniprintf(buf, max_len, "Touche # + %u", (unsigned)(index + 1u));
+    return 0;
+}
+
+static int _ui_hashKeyValue(char *buf, uint8_t max_len, uint8_t index)
+{
+    if (index >= 9u)
+        return -1;
+    uint8_t act = settings_getHashKey(&last_state.settings, index);
+    sniprintf(buf, max_len, "%s", _ui_hashKeyName(act));
+    return 0;
+}
+
+void _ui_drawSettingsHashKeys(ui_state_t *ui_state)
+{
+    gfx_clearScreen();
+    gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+              color_white, "Touches # + 1..9");
+    _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
+                          _ui_hashKeyEntry, _ui_hashKeyValue);
 }
 
 #ifdef CONFIG_POCSAG
@@ -4253,11 +4282,12 @@ void _ui_drawSettingsPocsag(ui_state_t *ui_state)
 #endif
 
 #ifdef CONFIG_TETRAPOL
-/* ---------- Menu > Reglages > TETRAPOL (5 reglages) ---------- */
+/* ---------- Menu > Reglages > TETRAPOL (6 reglages) ---------- */
 static const char *const tetrapolMenuItems[TP_NUM] = {
     "Suivi CCH->TCH",
     "Ignorer chif.",
     "Plan freq",
+    "Gain RF",
     "Historique",
     "Effacer hist.",
 };
@@ -4279,10 +4309,14 @@ static int _ui_tetrapolSetValue(char *buf, uint8_t max_len, uint8_t index)
     static const char *const planNames[TETRAPOL_PLAN_COUNT] = {
         "INPT 10k", "UHF 12.5k", "400 12.5k"
     };
+    static const char *const gainNames[6] = {
+        "Auto", "Auto+6dB", "Fixe Max", "Fixe+6dB", "Fixe 0dB", "Fixe-12dB"
+    };
     switch (index) {
         case TP_FOLLOW:     sniprintf(buf, max_len, "%s", tps.followEn ? "Oui" : "Non"); break;
         case TP_SKIP_ENC:   sniprintf(buf, max_len, "%s", tps.skipEnc ? "Oui" : "Non"); break;
         case TP_BAND_PLAN:  sniprintf(buf, max_len, "%s", planNames[tps.bandPlan % TETRAPOL_PLAN_COUNT]); break;
+        case TP_RF_GAIN:    sniprintf(buf, max_len, "%s", gainNames[radio_tetrapolRfGainGet() % 6u]); break;
         case TP_HISTORY:    sniprintf(buf, max_len, "%u", (unsigned)(tps.historyCount + tps.nNeighbours)); break;
         case TP_CLEAR_HIST: sniprintf(buf, max_len, "OK"); break;
         default:            buf[0] = '\0'; break;
@@ -4296,7 +4330,8 @@ void _ui_drawSettingsTetrapol(ui_state_t *ui_state)
     tetrapol_getStatus(&tps);
     gfx_clearScreen();
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-              color_white, "TETRAPOL (%s)", tps.synced ? "SYNC" : "RX");
+              color_white, "TPL %s (%ddBm)", tps.synced ? "SYNC" : "RX",
+              (int)rtx_getRssi());
     _ui_drawMenuListValue(ui_state, ui_state->menu_selected,
                           _ui_tetrapolSetEntry, _ui_tetrapolSetValue);
 }

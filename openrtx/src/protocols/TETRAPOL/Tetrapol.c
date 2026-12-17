@@ -80,6 +80,7 @@
 #define FOLLOW_NO_VOICE_MS    4500u
 #define FOLLOW_VOICE_HANG_MS  6000u
 #define VOICE_ACTIVE_HANG_MS  650u
+#define CALLER_HOLD_MS        10000u
 
 /* =========================================================================
  * PAS 0001-2 exact tables (scrambling, UHF diff precoding, interleavers)
@@ -246,6 +247,7 @@ typedef struct {
     uint8_t  endConfirm;
     uint32_t followStartMs;
     uint32_t lastVoiceFrameMs;
+    uint32_t lastCallerMs;
     uint32_t lastTsduMs;
     tetrapolFollowReq_t followReq;
     uint32_t lastFollowSkipMs;
@@ -890,10 +892,12 @@ static void handleTsdu(const uint8_t *data, int len, uint32_t nowMs)
                 if (decodeCallerAddr(&data[10], len - 10, caller)) {
                     snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller),
                              "%s", caller);
+                    tp.lastCallerMs = nowMs;
                 } else if (len >= 12) {
                     uint16_t tti = (uint16_t)getBitsMsb(12, &data[10], 4);
                     if (tti != 0u && tti != 0x0FFFu) {
                         tp.status.activeTti = tti;
+                        tp.lastCallerMs = nowMs;
                         if (tp.status.lastCaller[0] == '\0')
                             snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller),
                                      "TTI %u", (unsigned)tti);
@@ -1045,6 +1049,7 @@ static void handleTsdu(const uint8_t *data, int len, uint32_t nowMs)
                       (len >= 6 && decodeCallerAddr(data + 1, len - 1, caller));
             if (ok) {
                 snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller), "%s", caller);
+                tp.lastCallerMs = nowMs;
                 snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo), "ID %s", caller);
                 pushHistory(TETRAPOL_EVT_VOICE, tp.status.encrypted,
                             tp.status.activeGroup, tp.status.activeChannel,
@@ -1058,6 +1063,7 @@ static void handleTsdu(const uint8_t *data, int len, uint32_t nowMs)
             char caller[16];
             if (len >= 7 && decodeCallerAddr(data + 2, len - 2, caller)) {
                 snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller), "%s", caller);
+                tp.lastCallerMs = nowMs;
                 snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo), "ID %s", caller);
                 pushHistory(TETRAPOL_EVT_VOICE, tp.status.encrypted,
                             tp.status.activeGroup, tp.status.activeChannel,
@@ -1071,6 +1077,7 @@ static void handleTsdu(const uint8_t *data, int len, uint32_t nowMs)
             char caller[16];
             if (len >= 6 && decodeCallerAddr(data + 1, len - 1, caller)) {
                 snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller), "%s", caller);
+                tp.lastCallerMs = nowMs;
                 snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo), "URG %s", caller);
             }
             break;
@@ -1081,6 +1088,7 @@ static void handleTsdu(const uint8_t *data, int len, uint32_t nowMs)
             if (len >= 14 && decodeCallerAddr(data + 4, len - 4, caller)) {
                 uint16_t grpId = (uint16_t)getBitsMsb(12, data + 12, 0);
                 snprintf(tp.status.lastCaller, sizeof(tp.status.lastCaller), "%s", caller);
+                tp.lastCallerMs = nowMs;
                 snprintf(tp.status.lastInfo, sizeof(tp.status.lastInfo),
                          "REG %s G%u", caller, (unsigned)grpId);
             }
@@ -1146,8 +1154,10 @@ static void handleHdlcBytes(const uint8_t *raw, int nbits, uint32_t nowMs)
     /* Capture non-broadcast HDLC TTI address if present (addr: z=bit0, y=bits1..3, x=bits4..15) */
     uint8_t addrY = (uint8_t)getBitsMsb(3, raw, 1);
     uint16_t addrX = (uint16_t)getBitsMsb(12, raw, 4);
-    if (addrX != 0u && addrX != 0x0FFFu && !(addrY == 7u && addrX == 0x0FFFu))
+    if (addrX != 0u && addrX != 0x0FFFu && !(addrY == 7u && addrX == 0x0FFFu)) {
         tp.status.activeTti = addrX;
+        tp.lastCallerMs = nowMs;
+    }
 
     /* Unnumbered UI (0x03/0x13) or Information (bit0 == 0) */
     bool isUi   = ((cmd & 0xefu) == HDLC_CMD_UI);
@@ -1750,6 +1760,17 @@ void tetrapol_processSamples(const int16_t *samples, size_t len, uint32_t nowMs)
     /* Voice activity hang timer */
     if (tp.status.voiceActive && (nowMs - tp.lastVoiceFrameMs) > VOICE_ACTIVE_HANG_MS)
         tp.status.voiceActive = false;
+
+    /* Clear live caller / vehicle identity 10s after last activity/speech */
+    if (tp.status.voiceActive &&
+        (tp.status.lastCaller[0] != '\0' || tp.status.activeTti != 0u))
+        tp.lastCallerMs = nowMs;
+    if (!tp.status.voiceActive &&
+        (tp.status.lastCaller[0] != '\0' || tp.status.activeTti != 0u) &&
+        (nowMs - tp.lastCallerMs) >= CALLER_HOLD_MS) {
+        tp.status.lastCaller[0] = '\0';
+        tp.status.activeTti     = 0u;
+    }
 
     /* CCH -> TCH follow return-home watchdog */
     if (tp.isFollowTch) {

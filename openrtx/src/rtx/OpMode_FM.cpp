@@ -348,16 +348,28 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
     if(status->opStatus == RX)
     {
         // RF squelch mechanism (FM-01 / FM-05 / TOOL-01)
-        rssi_t squelch  = sql_levelToDbm(status->sqlLevel);
+        bool isAm       = (status->opMode == OPMODE_AM);
+        bool useToneSql = (status->rxToneEn == 1) && !isAm;
+        rssi_t squelch  = isAm ? sql_amLevelToDbm(status->sqlLevel)
+                               : sql_levelToDbm(status->sqlLevel);
         rssi_t effSql   = squelch;
         rssi_t rssi     = rtx_getRssi();
+        rssi_t hyst     = isAm ? 1 : 2;
+        long long hold  = isAm ? 250 : 180;
         bool scanRaised = false;
 
-        if(ui_scanActive() && (status->rxToneEn == 0)
-           && (effSql <= SPECTRUM_SQL_FLOOR_DBM))
+        if(ui_scanActive() && !useToneSql)
         {
-            effSql     = SPECTRUM_SQL_FLOOR_DBM + 2;
-            scanRaised = true;
+            if(isAm && (status->sqlLevel == 0))
+            {
+                effSql     = -120;
+                scanRaised = true;
+            }
+            else if(!isAm && (effSql <= SPECTRUM_SQL_FLOOR_DBM))
+            {
+                effSql     = SPECTRUM_SQL_FLOOR_DBM + 2;
+                scanRaised = true;
+            }
         }
 
         if((status->sqlLevel == 0) && !scanRaised)
@@ -370,7 +382,7 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
             long long now = getTick();
             if(!rfSqlOpen)
             {
-                if(rssi > (effSql + 2))
+                if(rssi > (effSql + hyst))
                 {
                     rfSqlOpen      = true;
                     rfSqlCloseTick = 0;
@@ -378,11 +390,11 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
             }
             else
             {
-                if(rssi < (effSql - 2))
+                if(rssi < (effSql - hyst))
                 {
                     if(rfSqlCloseTick == 0)
                         rfSqlCloseTick = now;
-                    else if((now - rfSqlCloseTick) >= 180)
+                    else if((now - rfSqlCloseTick) >= hold)
                     {
                         rfSqlOpen      = false;
                         rfSqlCloseTick = 0;
@@ -396,18 +408,19 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
         }
 
         // Local flags for current RF and tone squelch status
-        bool rfSql = ((status->rxToneEn == 0) && rfSqlOpen);
+        bool rfSql = (!useToneSql && rfSqlOpen);
         #ifdef CONFIG_SPECTRUM
         // A squelch at the noise floor is always open: the scope sweeps on,
         // silent, rather than holding on noise for good
-        if((squelch <= SPECTRUM_SQL_FLOOR_DBM) && spectrum_requested())
+        rssi_t specFloor = isAm ? -132 : SPECTRUM_SQL_FLOOR_DBM;
+        if((squelch <= specFloor) && spectrum_requested())
         {
             rfSql = false;
-            if(status->rxToneEn == 0)
+            if(!useToneSql)
                 rfSqlOpen = false;
         }
         #endif
-        toneSql = (status->rxToneEn == 1)
+        toneSql = useToneSql
                && (rfSqlOpen || (status->sqlLevel == 0))
                && radio_checkRxDigitalSquelch();
         chanOpen = rfSql || toneSql;

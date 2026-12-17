@@ -1,7 +1,7 @@
 ﻿{
-    "version":  "C62 by F4JGF (v2.1.0-fr16)",
-    "updated":  "2026-12-16",
-    "notes":  "https://github.com/Sebradio/Retevis-C62-Ultra62/releases/tag/v2.1.0-fr16",
+    "version":  "C62 by F4JGF (v2.1.0-fr17)",
+    "updated":  "2026-12-17",
+    "notes":  "https://github.com/Sebradio/Retevis-C62-Ultra62/releases/tag/v2.1.0-fr17",
     "burner":  {
                    "file":  "burner_venus.bin",
                    "size":  38724,
@@ -17,13 +17,13 @@
                      {
                          "id":  "full",
                          "name":  "C62 by F4JGF",
-                         "badge":  "v2.1.0-fr16",
-                         "tagline":  "FM/NFM/NFM+/WFM + AUTO + DM32/UV-K1 + Moto BP + Lab AM/POCSAG",
-                         "description":  "Édition C62 by F4JGF : écran d'informations touche 0 agrandi (8pt/6pt) avec traduction en clair des identifiants réseau (département, service, unité), VFO/canaux large bande, FM 25k/NFM 12.5k/NFM+ 6.25k/WFM 86-108 MHz, mode AUTO multi-protocoles, 3 thèmes (Classique, DM32 Dark, UV-K1 F4HWN), Motorola BP corrigé.",
+                         "badge":  "v2.1.0-fr17",
+                         "tagline":  "AM Avia calibré + Touches #1-9 + Bargraphe TX + Scan animé",
+                         "description":  "Édition C62 by F4JGF : AM Aviation verrouillé et squelch AM calibré (-132..-90 dBm), touches programmables # + 1..9 (16 fonctions), bargraphe TX dédié (puissance + VU micro), écran Scan animé rapide, tous les modes dans Menu Channels, et éditeur Web avec gestionnaire de zones dédié.",
                          "file":  "ultra62-full.bin",
                          "address":  0,
-                         "size":  990160,
-                         "md5":  "08a4af40709acab476dbda76e2f0ad87"
+                         "size":  994280,
+                         "md5":  "76615c288b8836c0b1d5c4d8b6df5178"
                      },
                      {
                          "id":  "novoice",

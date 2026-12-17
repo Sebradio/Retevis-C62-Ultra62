@@ -105,7 +105,7 @@ typedef struct
 #ifdef CONFIG_SETTINGS_NR_GAP
     /* Reused from removed AI noise reduction gap: keeps later offsets intact */
     int8_t  digTxDevTrim;         // Digital TX deviation trim % (-20..+20, step 5)
-    uint8_t _nrReserved1;         // Reserved
+    uint8_t hashKey9;             // Programmable # + 9 key (low nibble: 0..15)
 #endif
 #ifdef CONFIG_DMR_RX
     /* Zero means show all, as for the TETRA fields */
@@ -131,13 +131,12 @@ typedef struct
     uint8_t  dmrTxCc;             // Colour code sent + 1, 0 for CC1
     uint32_t dmrTxTg;             // Talkgroup called, 0 the built-in one
     uint32_t dmrTxId;             // This radio's ID, 0 the built-in one
-    /* Were DMR's own talk permit, roger beep, VOX level and hang time:
-     * unused since those are general settings (talkPermit, rogerBeep,
-     * voxLevel, voxDelay), kept so that the settings after them stay */
-    uint8_t  dmrTalkPermit;
-    uint8_t  dmrRogerBeep;
-    uint8_t  dmrVoxLevel;
-    uint8_t  dmrVoxDelay;
+    /* Reused from legacy unused DMR general fields: 4 bytes hold # + 1..8
+     * (4 bits per key, 0..15 = enum hashKeyAction), keeping all offsets intact */
+    uint8_t  hashKey12;
+    uint8_t  hashKey34;
+    uint8_t  hashKey56;
+    uint8_t  hashKey78;
     uint8_t  saveModes;           // Calls saved, bit (1 << mode) for FM,
                                   // DMR, M17, NXDN (TETRA: tetraSaveCalls)
     uint8_t  batteryStyle  : 2,   // Top bar battery, enum batteryStyle
@@ -286,7 +285,7 @@ static const settings_t default_settings =
 #endif
 #ifdef CONFIG_SETTINGS_NR_GAP
     0,                            // Digital TX deviation trim 0%
-    0,                            // Reserved
+    0,                            // Programmable # + 9 key (None)
 #endif
 #ifdef CONFIG_DMR_RX
     0,                            // Both timeslots
@@ -303,10 +302,10 @@ static const settings_t default_settings =
     0,                            // DMR colour code 1
     0,                            // DMR built-in talkgroup
     0,                            // DMR built-in ID
-    0,                            // DMR no talk permit tone
-    0,                            // DMR no roger beep
-    0,                            // DMR VOX off
-    1,                            // DMR VOX hang time 1 s
+    0,                            // Programmable # + 1..2 (None)
+    0,                            // Programmable # + 3..4 (None)
+    0,                            // Programmable # + 5..6 (None)
+    0,                            // Programmable # + 7..8 (None)
     0,                            // No calls saved
     0,                            // Battery icon and percentage
     0,                            // not used
@@ -375,5 +374,63 @@ static const settings_t default_settings =
     0,                            // DMR Repeater TX off
     0,                            // TETRA TMO+DMO auto
 };
+
+/* Programmable # + 1..9 function key actions (4 bits per key: 0..15) */
+enum hashKeyAction {
+    HKEY_NONE     = 0,
+    HKEY_SQL_DN   = 1,
+    HKEY_SQL_UP   = 2,
+    HKEY_STEP     = 3,
+    HKEY_MODE     = 4,
+    HKEY_BW       = 5,
+    HKEY_POWER    = 6,
+    HKEY_SCAN     = 7,
+    HKEY_ZONE     = 8,
+    HKEY_MONITOR  = 9,
+    HKEY_SCOPE    = 10,
+    HKEY_BCAST    = 11,
+    HKEY_FASTCOPY = 12,
+    HKEY_THEME    = 13,
+    HKEY_SMETER   = 14,
+    HKEY_TORCH    = 15,
+    HKEY_COUNT    = 16
+};
+
+static inline uint8_t settings_getHashKey(const settings_t *s, uint8_t idx)
+{
+    switch (idx) {
+        case 0: return (uint8_t)(s->hashKey12 & 0x0Fu);
+        case 1: return (uint8_t)((s->hashKey12 >> 4) & 0x0Fu);
+        case 2: return (uint8_t)(s->hashKey34 & 0x0Fu);
+        case 3: return (uint8_t)((s->hashKey34 >> 4) & 0x0Fu);
+        case 4: return (uint8_t)(s->hashKey56 & 0x0Fu);
+        case 5: return (uint8_t)((s->hashKey56 >> 4) & 0x0Fu);
+        case 6: return (uint8_t)(s->hashKey78 & 0x0Fu);
+        case 7: return (uint8_t)((s->hashKey78 >> 4) & 0x0Fu);
+#ifdef CONFIG_SETTINGS_NR_GAP
+        case 8: return (uint8_t)(s->hashKey9 & 0x0Fu);
+#endif
+        default: return HKEY_NONE;
+    }
+}
+
+static inline void settings_setHashKey(settings_t *s, uint8_t idx, uint8_t val)
+{
+    val &= 0x0Fu;
+    switch (idx) {
+        case 0: s->hashKey12 = (uint8_t)((s->hashKey12 & 0xF0u) | val); break;
+        case 1: s->hashKey12 = (uint8_t)((s->hashKey12 & 0x0Fu) | (val << 4)); break;
+        case 2: s->hashKey34 = (uint8_t)((s->hashKey34 & 0xF0u) | val); break;
+        case 3: s->hashKey34 = (uint8_t)((s->hashKey34 & 0x0Fu) | (val << 4)); break;
+        case 4: s->hashKey56 = (uint8_t)((s->hashKey56 & 0xF0u) | val); break;
+        case 5: s->hashKey56 = (uint8_t)((s->hashKey56 & 0x0Fu) | (val << 4)); break;
+        case 6: s->hashKey78 = (uint8_t)((s->hashKey78 & 0xF0u) | val); break;
+        case 7: s->hashKey78 = (uint8_t)((s->hashKey78 & 0x0Fu) | (val << 4)); break;
+#ifdef CONFIG_SETTINGS_NR_GAP
+        case 8: s->hashKey9  = (uint8_t)((s->hashKey9  & 0xF0u) | val); break;
+#endif
+        default: break;
+    }
+}
 
 #endif /* SETTINGS_H */

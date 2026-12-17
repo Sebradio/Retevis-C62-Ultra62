@@ -91,6 +91,7 @@ enum uiScreen
     DSTAR_REF_PICK,
     POCSAG_LIST,
     SETTINGS_AM_LAB,
+    SETTINGS_HASH_KEYS,
     SETTINGS_POCSAG,
     TETRAPOL_LIST,
     SETTINGS_TETRAPOL,
@@ -215,6 +216,7 @@ enum settingsItems
     S_TETRAPOL,
 #endif
     S_ACCESSIBILITY,
+    S_HASH_KEYS,
     S_RESET2DEFAULTS,
 };
 
@@ -359,14 +361,6 @@ enum settingsAmLabItems
 {
     AM_SQUELCH = 0,
     AM_RF_FILT,
-    AM_AGC_MODE,
-    AM_RF_GAIN,
-    AM_DEMOD,
-    AM_AF_GAIN,
-    AM_AF_FILT,
-    AM_AFC,
-    AM_NOISE_GATE,
-    AM_COMPANDER,
     AM_LAB_NUM
 };
 
@@ -390,6 +384,7 @@ enum settingsTetrapolItems
     TP_FOLLOW = 0,
     TP_SKIP_ENC,
     TP_BAND_PLAN,
+    TP_RF_GAIN,
     TP_HISTORY,
     TP_CLEAR_HIST,
     TP_NUM
@@ -1019,6 +1014,8 @@ extern const color_t color_white;
 extern const color_t yellow_fab413;
 
 void _ui_drawSettingsAmLab(ui_state_t *ui_state);
+void _ui_drawSettingsHashKeys(ui_state_t *ui_state);
+const char *_ui_hashKeyName(uint8_t action);
 #ifdef CONFIG_POCSAG
 void _ui_drawSettingsPocsag(ui_state_t *ui_state);
 #endif
