@@ -108,6 +108,7 @@ const chState = {
   compileError: null,
   saveTimer: null,
   customZones: new Set(),
+  selectedChannels: new WeakSet(),
 };
 
 const monitor = {
@@ -2195,14 +2196,33 @@ function renderChannelsTable() {
     '<option value="">--</option>'
     + sortedZones.map((z) => `<option value="${escapeHtml(z)}"${z === selectedZone ? ' selected' : ''}>${escapeHtml(z)}</option>`).join('');
 
+  const bulkZoneSel = document.getElementById('ch-bulk-zone-select');
+  if (bulkZoneSel) {
+    const prevBulk = bulkZoneSel.value;
+    bulkZoneSel.innerHTML = '<option value="__PICK__">Affecter à une zone&hellip;</option><option value="">Sans zone</option>'
+      + sortedZones.map((z) => `<option value="${escapeHtml(z)}">${escapeHtml(z)}</option>`).join('');
+    if (prevBulk && Array.from(bulkZoneSel.options).some((o) => o.value === prevBulk))
+      bulkZoneSel.value = prevBulk;
+  }
+
+  let visibleCount = 0;
+  let visibleSelected = 0;
+
   channels.forEach((ch, idx) => {
     const chZone = String(ch.zone ?? '').trim();
     if (activeFilter === '__NONE__' && chZone !== '') return;
     if (activeFilter !== '__ALL__' && activeFilter !== '__NONE__' && chZone !== activeFilter) return;
+    visibleCount++;
+    const isSel = chState.selectedChannels.has(ch);
+    if (isSel) visibleSelected++;
     const modeKey = getChannelModeKey(ch);
     const tr = document.createElement('tr');
     tr.dataset.chIndex = String(idx);
+    if (isSel) tr.classList.add('ch-row-selected');
     tr.innerHTML = `
+      <td class="col-sel">
+        <input type="checkbox" data-field="rowSelect"${isSel ? ' checked' : ''} aria-label="Sélectionner canal ${idx + 1}">
+      </td>
       <td class="col-idx">${idx + 1}</td>
       <td class="col-name">
         <input type="text" class="ch-input" data-field="name" maxlength="16" value="${escapeHtml(ch.name)}" placeholder="Channel name">
@@ -2239,7 +2259,27 @@ function renderChannelsTable() {
     els.chTableBody.appendChild(tr);
   });
 
+  updateChannelSelectionBar(visibleCount, visibleSelected);
   updateChannelCompileStatus();
+}
+
+function updateChannelSelectionBar(visibleCount, visibleSelected) {
+  const channels = chState.model ? chState.model.channels : [];
+  let totalSelected = 0;
+  channels.forEach((c) => {
+    if (chState.selectedChannels.has(c)) totalSelected++;
+  });
+  const bar = document.getElementById('ch-selection-bar');
+  const cntEl = document.getElementById('ch-selection-count');
+  const delBtn = document.getElementById('btn-ch-delete-selected');
+  if (bar) bar.classList.toggle('hidden', totalSelected === 0);
+  if (cntEl) cntEl.textContent = `${totalSelected} canal${totalSelected > 1 ? 'aux' : ''} coché${totalSelected > 1 ? 's' : ''}`;
+  if (delBtn) delBtn.textContent = `Supprimer sélection (${totalSelected})`;
+  const selAll = document.getElementById('ch-select-all');
+  if (selAll) {
+    selAll.checked = visibleCount > 0 && visibleSelected === visibleCount;
+    selAll.indeterminate = visibleSelected > 0 && visibleSelected < visibleCount;
+  }
 }
 
 function handleChannelTableEvent(e) {
@@ -2251,6 +2291,24 @@ function handleChannelTableEvent(e) {
 
   const field = e.target.dataset.field;
   if (!field) return;
+
+  if (field === 'rowSelect') {
+    if (e.target.checked) {
+      chState.selectedChannels.add(ch);
+      tr.classList.add('ch-row-selected');
+    } else {
+      chState.selectedChannels.delete(ch);
+      tr.classList.remove('ch-row-selected');
+    }
+    const rows = els.chTableBody.querySelectorAll('tr[data-ch-index]');
+    let visSel = 0;
+    rows.forEach((r) => {
+      const c = chState.model.channels[Number(r.dataset.chIndex)];
+      if (c && chState.selectedChannels.has(c)) visSel++;
+    });
+    updateChannelSelectionBar(rows.length, visSel);
+    return;
+  }
 
   if (field === 'zone') {
     ch.zone = e.target.value;
@@ -2645,7 +2703,27 @@ function renderContactTables() {
     });
   }
 
+  updateChannelSelectionBar(visibleCount, visibleSelected);
   updateChannelCompileStatus();
+}
+
+function updateChannelSelectionBar(visibleCount, visibleSelected) {
+  const channels = chState.model ? chState.model.channels : [];
+  let totalSelected = 0;
+  channels.forEach((c) => {
+    if (chState.selectedChannels.has(c)) totalSelected++;
+  });
+  const bar = document.getElementById('ch-selection-bar');
+  const cntEl = document.getElementById('ch-selection-count');
+  const delBtn = document.getElementById('btn-ch-delete-selected');
+  if (bar) bar.classList.toggle('hidden', totalSelected === 0);
+  if (cntEl) cntEl.textContent = `${totalSelected} canal${totalSelected > 1 ? 'aux' : ''} coché${totalSelected > 1 ? 's' : ''}`;
+  if (delBtn) delBtn.textContent = `Supprimer sélection (${totalSelected})`;
+  const selAll = document.getElementById('ch-select-all');
+  if (selAll) {
+    selAll.checked = visibleCount > 0 && visibleSelected === visibleCount;
+    selAll.indeterminate = visibleSelected > 0 && visibleSelected < visibleCount;
+  }
 }
 
 function renderAllChannelEditor() {
@@ -4454,6 +4532,56 @@ function init() {
       renderChannelsTable();
       updateChannelCompileStatus();
       showChResultWithUndo('success', `<div class="result-title">Zone "${escapeHtml(oldZ)}" supprimée (${n} canaux libérés)</div>`);
+    });
+  }
+
+  const selAllChk = $('ch-select-all');
+  if (selAllChk) {
+    selAllChk.addEventListener('change', () => {
+      const checked = selAllChk.checked;
+      const rows = els.chTableBody.querySelectorAll('tr[data-ch-index]');
+      rows.forEach((r) => {
+        const c = chState.model.channels[Number(r.dataset.chIndex)];
+        if (!c) return;
+        if (checked) chState.selectedChannels.add(c);
+        else chState.selectedChannels.delete(c);
+      });
+      renderChannelsTable();
+    });
+  }
+  const btnDelSel = $('btn-ch-delete-selected');
+  if (btnDelSel) {
+    btnDelSel.addEventListener('click', () => {
+      const toDelete = chState.model.channels.filter((c) => chState.selectedChannels.has(c));
+      if (toDelete.length === 0) return;
+      saveUndoSnapshot();
+      chState.model.channels = chState.model.channels.filter((c) => !chState.selectedChannels.has(c));
+      chState.selectedChannels = new WeakSet();
+      renderChannelsTable();
+      showChResultWithUndo('success', `<div class="result-title">${toDelete.length} canal(aux) supprimé(s)</div>`);
+    });
+  }
+  const btnBulkZone = $('btn-ch-bulk-zone');
+  if (btnBulkZone) {
+    btnBulkZone.addEventListener('click', () => {
+      const sel = $('ch-bulk-zone-select');
+      if (!sel || sel.value === '__PICK__') return;
+      const targetZone = sel.value;
+      const picked = chState.model.channels.filter((c) => chState.selectedChannels.has(c));
+      if (picked.length === 0) return;
+      saveUndoSnapshot();
+      picked.forEach((c) => { c.zone = targetZone; });
+      if (targetZone) chState.customZones.add(targetZone);
+      chState.selectedChannels = new WeakSet();
+      renderChannelsTable();
+      showChResultWithUndo('success', `<div class="result-title">${picked.length} canal(aux) placé(s) dans "${escapeHtml(targetZone || 'Sans zone')}"</div>`);
+    });
+  }
+  const btnClearSel = $('btn-ch-clear-selection');
+  if (btnClearSel) {
+    btnClearSel.addEventListener('click', () => {
+      chState.selectedChannels = new WeakSet();
+      renderChannelsTable();
     });
   }
 

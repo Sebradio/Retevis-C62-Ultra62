@@ -467,6 +467,20 @@
           <div id="zone-pills-list" class="mono-muted" style="width:100%; display:flex; flex-wrap:wrap; gap:6px; font-size:12px;"></div>
         </div>
 
+        <!-- Collapsible Selection Bulk Actions Bar -->
+        <div id="ch-selection-bar" class="editor-toolbar hidden" style="margin-top:8px; padding:8px 12px; border:1px solid rgba(248,113,113,0.38); border-radius:10px; background:rgba(48,18,24,0.55); flex-wrap:wrap; gap:8px;">
+          <div class="editor-toolbar-left" style="flex-wrap:wrap; gap:8px; align-items:center;">
+            <span id="ch-selection-count" style="font-weight:700; color:#fecaca;">0 sélectionné(s)</span>
+            <button type="button" id="btn-ch-delete-selected" class="btn btn-danger-outline btn-sm">Supprimer sélection</button>
+            <select id="ch-bulk-zone-select" class="ch-select sort-select" aria-label="Zone pour la sélection">
+              <option value="__PICK__">Affecter à une zone&hellip;</option>
+              <option value="">Sans zone</option>
+            </select>
+            <button type="button" id="btn-ch-bulk-zone" class="btn btn-secondary btn-sm">Appliquer zone</button>
+            <button type="button" id="btn-ch-clear-selection" class="btn btn-secondary btn-sm">Décocher tout</button>
+          </div>
+        </div>
+
         <div id="ch-validation-error" class="inline-error hidden" role="alert"></div>
         <div id="ch-soft-warnings" class="inline-warn hidden" role="status"></div>
 
@@ -475,6 +489,7 @@
           <table class="ch-table" id="ch-table">
             <thead>
               <tr>
+                <th class="col-sel"><input type="checkbox" id="ch-select-all" title="Tout cocher / décocher les canaux affichés" aria-label="Tout cocher"></th>
                 <th class="col-idx">#</th>
                 <th class="col-name">Nom</th>
                 <th class="col-mode">Mode</th>
