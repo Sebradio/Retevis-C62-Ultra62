@@ -2703,27 +2703,7 @@ function renderContactTables() {
     });
   }
 
-  updateChannelSelectionBar(visibleCount, visibleSelected);
   updateChannelCompileStatus();
-}
-
-function updateChannelSelectionBar(visibleCount, visibleSelected) {
-  const channels = chState.model ? chState.model.channels : [];
-  let totalSelected = 0;
-  channels.forEach((c) => {
-    if (chState.selectedChannels.has(c)) totalSelected++;
-  });
-  const bar = document.getElementById('ch-selection-bar');
-  const cntEl = document.getElementById('ch-selection-count');
-  const delBtn = document.getElementById('btn-ch-delete-selected');
-  if (bar) bar.classList.toggle('hidden', totalSelected === 0);
-  if (cntEl) cntEl.textContent = `${totalSelected} canal${totalSelected > 1 ? 'aux' : ''} coché${totalSelected > 1 ? 's' : ''}`;
-  if (delBtn) delBtn.textContent = `Supprimer sélection (${totalSelected})`;
-  const selAll = document.getElementById('ch-select-all');
-  if (selAll) {
-    selAll.checked = visibleCount > 0 && visibleSelected === visibleCount;
-    selAll.indeterminate = visibleSelected > 0 && visibleSelected < visibleCount;
-  }
 }
 
 function renderAllChannelEditor() {
