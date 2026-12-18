@@ -187,13 +187,14 @@ void bk4819_rtx_off(const struct BK4819 *dev)
 
 void bk4819_SetFilterBandwidth(const struct BK4819 *dev, uint8_t bandwidth)
 {
-    uint16_t Value = BK4819_readReg(dev, BK4819_REG_43);
-    if (bandwidth == 1) {        /* 25kHz (FM) */
-        BK4819_writeReg(dev, BK4819_REG_43, (Value & ~0x30) | 0x20);
-    } else if (bandwidth == 2) { /* 6.25kHz (NFM+) */
-        BK4819_writeReg(dev, BK4819_REG_43, (Value & ~0x30) | 0x10);
-    } else {                     /* 12.5kHz (NFM) */
-        BK4819_writeReg(dev, BK4819_REG_43, (Value & ~0x30) | 0x00);
+    /* Write full calibrated REG_43 so residual wide RF filter bits from
+     * digital/AM modes never leak into FM/NFM/NFM+ reception. */
+    if (bandwidth == 1) {        /* 25 kHz (FM) */
+        BK4819_writeReg(dev, BK4819_REG_43, 0x7028u);
+    } else if (bandwidth == 2) { /* 6.25 kHz (NFM+) */
+        BK4819_writeReg(dev, BK4819_REG_43, 0x3818u);
+    } else {                     /* 12.5 kHz (NFM) */
+        BK4819_writeReg(dev, BK4819_REG_43, 0x4808u);
     }
 }
 

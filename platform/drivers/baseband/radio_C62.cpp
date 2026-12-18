@@ -319,6 +319,97 @@ void radio_tetrapolRfGainSet(uint8_t mode)
 #endif
 }
 
+/* The BK4819 GPIOs to control the C62 LNA and PA */
+enum {
+    GPIO_VHF_RX_LNA = 0,
+    GPIO_UHF_RX_LNA,
+    GPIO_VHF_TX_PA,
+    GPIO_UHF_TX_PA,
+    GPIO_ALC_TX_LED
+};
+
+/* FM RX front-end attenuator / external LNA control (for VHF band noise / overload) */
+static bool     fmAttenSaved;
+static bool     fmAttenActive;
+static uint16_t fmSavedR13;
+static uint16_t fmSavedR7E;
+static uint8_t  fmRfAttenMode; /* 0=Off, 1=-6dB, 2=-12dB, 3=-24dB, 4=LNA Off, 5=LNA-12dB */
+
+static void applyFmRfAtten(void)
+{
+    if (!fmAttenSaved) {
+        fmSavedR13   = BK4819_readReg(&c62_bk4819, BK4819_REG_13);
+        fmSavedR7E   = BK4819_readReg(&c62_bk4819, BK4819_REG_7E);
+        fmAttenSaved = true;
+    }
+    bool lnaOff = (fmRfAttenMode == 4u || fmRfAttenMode == 5u);
+    if (lnaOff) {
+        gpioDev_clear(&c62_bk4819_gpio, GPIO_VHF_RX_LNA);
+        gpioDev_clear(&c62_bk4819_gpio, GPIO_UHF_RX_LNA);
+    } else if (rxVhf) {
+        gpioDev_clear(&c62_bk4819_gpio, GPIO_UHF_RX_LNA);
+        gpioDev_set(&c62_bk4819_gpio, GPIO_VHF_RX_LNA);
+    } else {
+        gpioDev_clear(&c62_bk4819_gpio, GPIO_VHF_RX_LNA);
+        gpioDev_set(&c62_bk4819_gpio, GPIO_UHF_RX_LNA);
+    }
+
+    uint16_t r7e = BK4819_readReg(&c62_bk4819, BK4819_REG_7E);
+    switch (fmRfAttenMode) {
+        case 1: /* -6 dB fixed */
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (r7e & ~0xF000u) | 0xB000u);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_13, 0x02BAu);
+            fmAttenActive = true;
+            break;
+        case 2: /* -12 dB fixed */
+        case 5: /* LNA Off + -12 dB fixed */
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (r7e & ~0xF000u) | 0xB000u);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_13, 0x0198u);
+            fmAttenActive = true;
+            break;
+        case 3: /* -24 dB fixed */
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (r7e & ~0xF000u) | 0xB000u);
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_13, 0x0054u);
+            fmAttenActive = true;
+            break;
+        case 4: /* LNA Off, BK4819 Auto AGC */
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (r7e & ~0xF000u) | (fmSavedR7E & 0xF000u));
+            BK4819_writeReg(&c62_bk4819, BK4819_REG_13, fmSavedR13);
+            fmAttenActive = true;
+            break;
+        case 0:
+        default: /* Off: stock LNA ON + Auto AGC */
+            if (fmAttenActive) {
+                BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (r7e & ~0xF000u) | (fmSavedR7E & 0xF000u));
+                BK4819_writeReg(&c62_bk4819, BK4819_REG_13, fmSavedR13);
+                fmAttenActive = false;
+            }
+            break;
+    }
+}
+
+static void restoreFmRfAtten(void)
+{
+    if (!fmAttenActive || !fmAttenSaved)
+        return;
+    uint16_t r7e = BK4819_readReg(&c62_bk4819, BK4819_REG_7E);
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_7E, (r7e & ~0xF000u) | (fmSavedR7E & 0xF000u));
+    BK4819_writeReg(&c62_bk4819, BK4819_REG_13, fmSavedR13);
+    fmAttenActive = false;
+}
+
+uint8_t radio_fmRfAttenGet(void)
+{
+    return fmRfAttenMode;
+}
+
+void radio_fmRfAttenSet(uint8_t mode)
+{
+    fmRfAttenMode = (uint8_t)(mode % 6u);
+    if (radioMode == OPMODE_FM && radioStatus == RX)
+        applyFmRfAtten();
+}
+
 /**
  * Restore the FM values saved by radio_setOpmode() and turn flat audio off.
  */
@@ -400,15 +491,6 @@ static void applyM17Fields(bool transmit)
         restoreTetrapolRfGain();
 #endif
 }
-
-/* The BK4819 GPIOs to control the C62 LNA and PA */
-enum {
-    GPIO_VHF_RX_LNA = 0,
-    GPIO_UHF_RX_LNA,
-    GPIO_VHF_TX_PA,
-    GPIO_UHF_TX_PA,
-    GPIO_ALC_TX_LED
-};
 
 void radio_init(const rtxStatus_t *rtxState)
 {
@@ -649,12 +731,14 @@ void radio_enableRx()
 
     if (flatMode(radioMode)) {
         restoreAmFields();
+        restoreFmRfAtten();
         applyM17Fields(false);
     } else {
         if (flatFieldsApplied)
             restoreFmFields();
         uint16_t r2b = BK4819_readReg(&c62_bk4819, BK4819_REG_2B);
         if (radioMode == OPMODE_AM) {
+            restoreFmRfAtten();
             if (!amSaved) {
                 amSavedR13 = BK4819_readReg(&c62_bk4819, BK4819_REG_13);
                 amSavedR14 = BK4819_readReg(&c62_bk4819, BK4819_REG_14);
@@ -678,6 +762,7 @@ void radio_enableRx()
             BK4819_writeReg(&c62_bk4819, BK4819_REG_2B, r2b & ~0x0707u);
             BK4819_writeReg(&c62_bk4819, BK4819_REG_48, 0xB3C1u);
             bk4819_SetFilterBandwidth(&c62_bk4819, config->bandwidth);
+            applyFmRfAtten();
             if (config->rxToneEn)
                 setTone(config->rxTone, false);
             else

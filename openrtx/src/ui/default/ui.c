@@ -367,6 +367,7 @@ const char* settings_fm_items[] =
     "TX tone",
     "RX tone",
     "TSQ (TX+RX)",
+    "Atten. RF",
 #ifdef CONFIG_DTMF
     "# in TX",
 #endif
@@ -401,6 +402,7 @@ const char *settings_dmr_items[] =
 #ifdef CONFIG_NXDN_RX
 const char *settings_nxdn_items[] =
 {
+    "Debit",
     "RAN",
     "Follow calls",
     "Encrypted",
@@ -1729,6 +1731,9 @@ static void _ui_nxdnApplySettings(void)
 static void _ui_changeNxdnSetting(uint8_t item, int step)
 {
     switch (item) {
+        case NXDN_RATE:
+            state.settings.nxdn96 = !state.settings.nxdn96;
+            return;
         case NXDN_RAN:
             state.settings.nxdnRan =
                 (uint8_t)((state.settings.nxdnRan + 65 + step) % 65);
@@ -3432,6 +3437,12 @@ static void _ui_changeFmSetting(uint8_t item, int step)
             break;
         }
 
+        case FM_RF_ATTEN: {
+            uint8_t a = radio_fmRfAttenGet();
+            a = (step < 0) ? (uint8_t)((a + 5u) % 6u) : (uint8_t)((a + 1u) % 6u);
+            radio_fmRfAttenSet(a);
+            break;
+        }
 #ifdef CONFIG_DTMF
         case FM_TX_HASH:
             state.settings.txHash1750 = !state.settings.txHash1750;
@@ -6327,6 +6338,8 @@ int _ui_handleToneSelectScroll(bool direction_up)
 #define MPICK_NFM_12  0x82U
 #define MPICK_NFM_6   0x83U
 #define MPICK_WFM     0x84U
+#define MPICK_NXDN48  0x85U
+#define MPICK_NXDN96  0x86U
 
 static const uint8_t uiModes[] = {
         MPICK_FM_25,
@@ -6347,7 +6360,8 @@ static const uint8_t uiModes[] = {
         OPMODE_M17,
         #endif
         #ifdef CONFIG_NXDN_RX
-        OPMODE_NXDN,
+        MPICK_NXDN48,
+        MPICK_NXDN96,
         #endif
         #ifdef CONFIG_P25
         OPMODE_P25,
@@ -6404,6 +6418,12 @@ static void _ui_setMode(uint8_t next, bool *sync_rtx,
         _ui_autoModeArm(sync_rtx);
         return;
     }
+#ifdef CONFIG_NXDN_RX
+    if (next == MPICK_NXDN48 || next == MPICK_NXDN96) {
+        state.settings.nxdn96 = (next == MPICK_NXDN96) ? 1u : 0u;
+        next = OPMODE_NXDN;
+    }
+#endif
     autoArmed = false;
     autoLocked = false;
     #ifdef UI_MEMORY_BY_MODE
@@ -6422,7 +6442,10 @@ static void _ui_setMode(uint8_t next, bool *sync_rtx,
 #endif
 #ifdef CONFIG_NXDN_RX
     if(next == OPMODE_NXDN)
+    {
+        state.channel.bandwidth = state.settings.nxdn96 ? BW_12_5 : BW_6_25;
         _ui_nxdnApplySettings();
+    }
 #endif
 #ifdef CONFIG_P25
     if(next == OPMODE_P25)
@@ -6511,6 +6534,11 @@ static void _ui_modePickOpen(void)
         curTag = (state.channel.bandwidth == BW_25)  ? MPICK_FM_25 :
                  (state.channel.bandwidth == BW_6_25) ? MPICK_NFM_6 : MPICK_NFM_12;
     }
+#ifdef CONFIG_NXDN_RX
+    else if (!autoArmed && state.channel.mode == OPMODE_NXDN) {
+        curTag = state.settings.nxdn96 ? MPICK_NXDN96 : MPICK_NXDN48;
+    }
+#endif
     for(size_t i = 0; i < UI_MODE_COUNT; i++)
     {
         if(uiModes[i] == curTag)
@@ -7780,7 +7808,7 @@ static void _ui_drawBootGraphic(bool showBrand, uint8_t wavePhase)
             gfx_drawLine(w0, w1, (i >= 5 && i <= 10) ? cGreen : cBlue);
         }
         point_t verPos = { 0, 123 };
-        gfx_print(verPos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, cDim, "Ultra62 v2.1.0-fr17");
+        gfx_print(verPos, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, cDim, "Ultra62 v2.1.0-fr18");
     }
     #else
     if (showBrand) {
@@ -12439,7 +12467,7 @@ void ui_updateFSM(bool *sync_rtx)
                     _ui_tonePickOpen(ui_state.menu_selected == FM_TX_TONE,
                                      ui_state.menu_selected == FM_TSQ);
                 else if((msg.keys & KEY_ENTER) && !ui_state.edit_mode
-                        && (false
+                        && ((ui_state.menu_selected == FM_RF_ATTEN)
 #ifdef CONFIG_DTMF
                             || (ui_state.menu_selected == FM_TX_HASH)
 #endif
@@ -12740,7 +12768,8 @@ void ui_updateFSM(bool *sync_rtx)
                 else if(msg.keys & KEY_ENTER)
                 {
                     if(!ui_state.edit_mode
-                       && ((ui_state.menu_selected == NXDN_FOLLOW)
+                       && ((ui_state.menu_selected == NXDN_RATE)
+                           || (ui_state.menu_selected == NXDN_FOLLOW)
                            || (ui_state.menu_selected == NXDN_ENCRYPTED)
 #ifdef CONFIG_TETRA_CALLREC
                            || (ui_state.menu_selected == NXDN_SAVE_CALLS)

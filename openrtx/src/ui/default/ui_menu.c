@@ -472,10 +472,7 @@ void _ui_freqTyped(char *buf, const ui_state_t *ui)
 int _ui_getMenuTopEntryName(char *buf, uint8_t max_len, uint8_t index)
 {
     if(index >= menu_num) return -1;
-    if(index < 9)
-        sniprintf(buf, max_len, "%u %s", (unsigned)(index + 1), menu_items[index]);
-    else
-        sniprintf(buf, max_len, "  %s", menu_items[index]);
+    sniprintf(buf, max_len, "%u. %s", (unsigned)(index + 1), menu_items[index]);
     return 0;
 }
 
@@ -484,6 +481,8 @@ int _ui_getMenuTopEntryName(char *buf, uint8_t max_len, uint8_t index)
 #define MPICK_NFM_12  0x82U
 #define MPICK_NFM_6   0x83U
 #define MPICK_WFM     0x84U
+#define MPICK_NXDN48  0x85U
+#define MPICK_NXDN96  0x86U
 
 static const uint8_t modePickModes[] = {
     MPICK_FM_25,
@@ -504,7 +503,8 @@ static const uint8_t modePickModes[] = {
     OPMODE_M17,
 #endif
 #ifdef CONFIG_NXDN_RX
-    OPMODE_NXDN,
+    MPICK_NXDN48,
+    MPICK_NXDN96,
 #endif
 #ifdef CONFIG_P25
     OPMODE_P25,
@@ -541,7 +541,8 @@ static const char *const modePickNames[] = {
     "M17",
 #endif
 #ifdef CONFIG_NXDN_RX
-    "NXDN",
+    "NXDN 4800",
+    "NXDN 9600",
 #endif
 #ifdef CONFIG_P25
     "P25",
@@ -1544,6 +1545,13 @@ int _ui_getFMValueName(char* buf, uint8_t max_len, uint8_t index)
                 sniprintf(buf, max_len, "Split");
             break;
 
+        case FM_RF_ATTEN: {
+            static const char *const attNames[6] = {
+                "Off", "-6dB", "-12dB", "-24dB", "LNA Off", "LNA-12dB"
+            };
+            sniprintf(buf, max_len, "%s", attNames[radio_fmRfAttenGet() % 6u]);
+            break;
+        }
 #ifdef CONFIG_DTMF
         case FM_TX_HASH:
             sniprintf(buf, max_len, "%s",
@@ -2510,9 +2518,9 @@ void _ui_drawSettingsM17(ui_state_t* ui_state)
 void _ui_drawSettingsFM(ui_state_t* ui_state)
 {
     gfx_clearScreen();
-    // Print "FM Settings" on top bar
+    // Print "FM (-xxxdBm)" on top bar so RF attenuation changes are visible live
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER, color_white,
-              currentLanguage->fm);
+              "%s (%ddBm)", currentLanguage->fm, (int)rtx_getRssi());
     // Print FM settings entries
     _ui_drawMenuListValue(ui_state, ui_state->menu_selected, _ui_getFMEntryName,
                           _ui_getFMValueName);
@@ -2566,6 +2574,10 @@ static int _ui_getNxdnValueName(char *buf, uint8_t max_len, uint8_t index)
     if(index >= settings_nxdn_num) return -1;
     switch(index)
     {
+        case NXDN_RATE:
+            sniprintf(buf, max_len, "%s",
+                      last_state.settings.nxdn96 ? "9600 bps" : "4800 bps");
+            break;
         case NXDN_RAN:
             if(last_state.settings.nxdnRan == 0)
                 sniprintf(buf, max_len, "Any");

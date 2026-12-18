@@ -61,6 +61,7 @@ typedef void (*nxdnDemodFrameFn)(void *user, const struct nxdnFrame *f);
 
 struct nxdnDemod {
     /* Decimation and filter */
+    bool rate96; /**< false = NXDN48 (2400 sym/s), true = NXDN96 (4800 sym/s) */
     float pending; /**< First sample of a pair */
     bool havePending;
     float in[2 * NXDN_DEMOD_RRC_TAPS];
@@ -105,6 +106,12 @@ void nxdnDemod_init(struct nxdnDemod *d, nxdnDemodFrameFn onFrame, void *user);
  * Forget the signal (retune, gap in the samples).
  */
 void nxdnDemod_reset(struct nxdnDemod *d);
+
+/**
+ * Select NXDN96 (4800 sym/s, 12.5 kHz) or NXDN48 (2400 sym/s, 6.25 kHz).
+ * Preserved across nxdnDemod_reset().
+ */
+void nxdnDemod_setRate96(struct nxdnDemod *d, bool rate96);
 
 /**
  * Process discriminator samples.

@@ -364,10 +364,10 @@ static void onEvent(void *user, const struct nxdnEvent *ev)
  * your licence is up to you.
  */
 #define TX_FINISH_MAX_MS 3000
-/* Outer deviation 1050 Hz (NXDN48: +-350 and +-1050 Hz), as M17's 2400 Hz is
- * reached (OpMode_DMR.cpp), scaled */
+/* Outer deviation: NXDN48 +-1050 Hz, NXDN96 +-2400 Hz (same as M17) */
 #define M17_RRC_GAIN 23000.0f
 #define NXDN_OVER_M17 (1050.0f / 2400.0f)
+#define NXDN96_OVER_M17 1.0f
 
 /* DMR's transmit buffer (OpMode_DMR.cpp): two periods of 40 ms fit */
 extern int16_t dmrTxBuffer[2 * DMR_MOD_PERIOD_SAMPLES];
@@ -385,6 +385,7 @@ static unsigned txSilent; /* Voice frames sent with silence */
 static bool txFinishing;  /* Let go: the rest of the speech going out */
 static bool txEnding;     /* TX_REL next */
 static bool txDone;       /* TX_REL built */
+static bool txSpacer;     /* NXDN96: send 40 ms IDLE frame after voice burst */
 static long long txFinishStart;
 static long long txStart;
 static uint32_t txFreq;
@@ -484,20 +485,22 @@ static bool txPrioRaised;
 /** Start a call: the transmitter on, the modulator's output stream open */
 static bool txBegin(const rtxStatus_t *rtx)
 {
+    bool rate96 = (state.settings.nxdn96 != 0u);
     float dc = 0;
     for (size_t i = 0; i < M17::rrc_taps_48k.size(); i += DMR_MOD_SPS)
         dc += M17::rrc_taps_48k[i];
-    float outer = 3.0f * M17_RRC_GAIN * dc * NXDN_OVER_M17;
+    float outer = 3.0f * M17_RRC_GAIN * dc * (rate96 ? NXDN96_OVER_M17 : NXDN_OVER_M17);
 #ifdef CONFIG_TX_BASEBAND_INVERT
     /* The modulator inverts, as for M17 and DMR */
     outer = -outer;
 #endif
-    nxdnMod_init(&txMod, outer);
+    nxdnMod_initRate(&txMod, outer, rate96);
 
     bool chNxdn = (state.channel.mode == OPMODE_NXDN);
     uint16_t chTg = chNxdn ? state.channel.nxdn.txTg : 0u;
     uint8_t chRan = chNxdn ? state.channel.nxdn.ran : 0u;
     txCall.group = true;
+    txCall.rate96 = rate96;
     txCall.dst = (chTg != 0u) ? chTg : nxdnTx_talkgroup(state.settings.nxdnTxTg);
     txCall.src = nxdnTx_unitId(state.settings.nxdnTxId);
     txCall.ran = (chRan != 0u) ? (uint8_t)((chRan - 1u) & 0x3fu)
@@ -509,6 +512,7 @@ static bool txBegin(const rtxStatus_t *rtx)
     txFinishing = false;
     txEnding = false;
     txDone = false;
+    txSpacer = false;
     txStart = getTick();
     txFreq = rtx->txFrequency;
 #ifdef __ZEPHYR__
@@ -590,7 +594,8 @@ static bool txNextFrame(const rtxStatus_t *rtx)
         txFinishStart = getTick();
     }
 
-    if (txSeq < NXDN_TX_HEADERS) {
+    unsigned headers = txCall.rate96 ? (NXDN_TX_HEADERS * 2u) : NXDN_TX_HEADERS;
+    if (txSeq < headers) {
         nxdnTx_headerFrame(txFrame, &txCall);
     } else if (!txEnding) {
         unsigned part = txVoice % 4;
@@ -621,12 +626,31 @@ static bool txNextFrame(const rtxStatus_t *rtx)
  */
 static bool txNext(const rtxStatus_t *rtx)
 {
-    if (txHalf == 0 && !txNextFrame(rtx))
-        return false;
     if (txIdle == NULL) {
         txFailed = true;
         return false;
     }
+    if (txCall.rate96) {
+        if (txSpacer) {
+            txSpacer = false;
+            nxdnTx_idleFrame(txFrame, &txCall);
+        } else {
+            if (!txNextFrame(rtx))
+                return false;
+            /* Pair each 4-EHR voice burst (80 ms speech) with a 40 ms IDLE frame */
+            if (txSeq > (NXDN_TX_HEADERS * 2u) && !txDone)
+                txSpacer = true;
+        }
+        nxdnMod_period(&txMod, txFrame, txIdle);
+        if (!outputStream_sync(txStream, true)) {
+            txFailed = true;
+            return false;
+        }
+        txIdle = outputStream_getIdleBuffer(txStream);
+        return true;
+    }
+    if (txHalf == 0 && !txNextFrame(rtx))
+        return false;
     nxdnMod_period(&txMod, &txFrame[192 * txHalf], txIdle);
     if (!outputStream_sync(txStream, true)) {
         txFailed = true;
@@ -658,6 +682,7 @@ OpMode_NXDN::~OpMode_NXDN()
 void OpMode_NXDN::reset()
 {
     settle = SETTLE_SAMPLES;
+    nxdnLink_setRate96(&receiver, state.settings.nxdn96 != 0u);
     nxdnLink_reset(&receiver);
     nxdnStatus_reset(freq);
 
@@ -1075,6 +1100,12 @@ void OpMode_NXDN::update(rtxStatus_t *const rtx, const bool newCfg)
     if (settle > 0) {
         settle -= (block.len < settle) ? block.len : settle;
         return;
+    }
+
+    bool want96 = (state.settings.nxdn96 != 0u);
+    if (receiver.demod.rate96 != want96) {
+        nxdnLink_setRate96(&receiver, want96);
+        nxdnLink_reset(&receiver);
     }
 
 #if defined(__ZEPHYR__) && defined(CONFIG_TETRA_LOG)

@@ -33,7 +33,7 @@ static const uint8_t maskTerminator[3] = { 0x99, 0x99, 0x99 };
  * make a wrong word of a burst with three errors or more, and one such word
  * marked whole clear calls encrypted.
  */
-#define PI_EMBS 3
+#define PI_EMBS 2
 
 /* Polarity: votes before changing it */
 #define POLARITY_VOTES 3
@@ -550,10 +550,12 @@ static void embeddedBurst(struct dmrLink *l, const struct dmrBurst *b,
     /* The privacy bit counts once seen in PI_EMBS EMBs in a row of the
      * call's colour code */
     if (s->active && cc == s->call.colourCode) {
-        if (!pi)
-            s->piCount = 0;
-        else if (s->piCount < PI_EMBS)
+        if (!pi) {
+            if (s->piCount > 0)
+                s->piCount--;
+        } else if (s->piCount < PI_EMBS) {
             s->piCount++;
+        }
     }
     if (s->piCount >= PI_EMBS && s->active && !s->call.encrypted) {
         s->call.encrypted = true;
@@ -595,6 +597,7 @@ static void voiceEvent(struct dmrLink *l, const struct dmrBurst *b,
     ev.u.voice.slot = slot;
     ev.u.voice.colourCode = s->active ? s->call.colourCode : 0xff;
     ev.u.voice.encrypted = s->active && s->call.encrypted;
+    ev.u.voice.hasIds = s->active && s->call.ids;
     ev.u.voice.bits = b->bits;
     ev.u.voice.soft = b->soft;
     ev.u.voice.pos = s->pos;

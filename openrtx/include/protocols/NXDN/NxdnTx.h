@@ -47,6 +47,7 @@ static inline uint16_t nxdnTx_unitId(uint16_t setting)
 /** A call: who calls whom, on which RAN */
 struct nxdnTxCall {
     bool group;   /**< Group call, else to a unit */
+    bool rate96;  /**< false = NXDN48 (6.25 kHz), true = NXDN96 (12.5 kHz) */
     uint16_t src; /**< This radio */
     uint16_t dst; /**< Talkgroup or unit called */
     uint8_t ran;  /**< 0 to 63 */
@@ -74,6 +75,12 @@ void nxdnTx_voiceFrame(uint8_t bits[384], const struct nxdnTxCall *c,
 void nxdnTx_endFrame(uint8_t bits[384], const struct nxdnTxCall *c);
 
 /**
+ * An IDLE spacer frame (IDLE in both FACCH1), used between 4-EHR voice
+ * bursts in NXDN96 so 80 ms of speech occupies 80 ms on air.
+ */
+void nxdnTx_idleFrame(uint8_t bits[384], const struct nxdnTxCall *c);
+
+/**
  * Four AMBE+2 silence frames, 288 bits, for a voice frame.
  */
 void nxdnTx_silence(uint8_t *vch);
@@ -81,19 +88,28 @@ void nxdnTx_silence(uint8_t *vch);
 #define NXDN_MOD_RATE 48000
 #define NXDN_MOD_SPS 20
 #define NXDN_MOD_TAPS 161
-#define NXDN_MOD_SYMBOLS 96 /**< Each period: half a frame, 40 ms */
+#define NXDN_MOD_SYMBOLS 96 /**< NXDN48: half a frame, 40 ms */
+#define NXDN96_MOD_SPS 10
+#define NXDN96_MOD_TAPS 81
+#define NXDN96_MOD_SYMBOLS 192 /**< NXDN96: full frame, 40 ms */
 #define NXDN_MOD_SAMPLES (NXDN_MOD_SYMBOLS * NXDN_MOD_SPS)
 
 struct nxdnMod {
     float h[NXDN_MOD_TAPS];
     float gain;     /**< Sample value of a +3 symbol, sustained */
     int8_t hist[8]; /**< Last symbols of the previous period */
+    bool rate96;    /**< false = 2400 sym/s (NXDN48), true = 4800 sym/s (NXDN96) */
 };
 
 /**
  * @param outer: sample value of a sustained +3 symbol (outer deviation).
  */
 void nxdnMod_init(struct nxdnMod *m, float outer);
+
+/**
+ * Initialise modulator for NXDN48 (rate96=false) or NXDN96 (rate96=true).
+ */
+void nxdnMod_initRate(struct nxdnMod *m, float outer, bool rate96);
 
 /**
  * One 40 ms period: 96 symbols.

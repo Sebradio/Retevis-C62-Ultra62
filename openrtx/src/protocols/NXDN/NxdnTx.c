@@ -20,9 +20,9 @@ static void message(uint8_t type, const struct nxdnTxCall *c, uint8_t msg[10])
 {
     memset(msg, 0, 10);
     msg[0] = type;
-    /* Call type: group conference (1) or individual (4); options 0: half
-     * duplex, 4800 bps EHR */
-    msg[2] = c->group ? 0x20 : 0x80;
+    /* Call type: group conference (1) or individual (4); transmission mode:
+     * 0x00 = 4800 bps EHR, 0x03 = 9600 bps EHR */
+    msg[2] = (uint8_t)((c->group ? 0x20u : 0x80u) | (c->rate96 ? 0x03u : 0x00u));
     msg[3] = (uint8_t)(c->src >> 8);
     msg[4] = (uint8_t)c->src;
     msg[5] = (uint8_t)(c->dst >> 8);
@@ -72,6 +72,14 @@ void nxdnTx_endFrame(uint8_t bits[384], const struct nxdnTxCall *c)
     facchFrame(bits, c->ran, msg);
 }
 
+void nxdnTx_idleFrame(uint8_t bits[384], const struct nxdnTxCall *c)
+{
+    uint8_t msg[10];
+    memset(msg, 0, sizeof(msg));
+    msg[0] = NXDN_MSG_IDLE;
+    facchFrame(bits, c->ran, msg);
+}
+
 void nxdnTx_voiceFrame(uint8_t bits[384], const struct nxdnTxCall *c,
                        unsigned part, const uint8_t *vch)
 {
@@ -115,16 +123,24 @@ static float rrc(float t)
          / (PI_F * t * (1.0f - (4.0f * a * t) * (4.0f * a * t)));
 }
 
-void nxdnMod_init(struct nxdnMod *m, float outer)
+void nxdnMod_initRate(struct nxdnMod *m, float outer, bool rate96)
 {
     memset(m, 0, sizeof(*m));
+    m->rate96 = rate96;
+    const int sps = rate96 ? NXDN96_MOD_SPS : NXDN_MOD_SPS;
+    const int taps = rate96 ? NXDN96_MOD_TAPS : NXDN_MOD_TAPS;
     float dc = 0;
-    for (int i = 0; i < NXDN_MOD_TAPS; i++) {
-        m->h[i] = rrc((float)(i - NXDN_MOD_TAPS / 2) / NXDN_MOD_SPS);
-        if (i % NXDN_MOD_SPS == 0)
+    for (int i = 0; i < taps; i++) {
+        m->h[i] = rrc((float)(i - taps / 2) / (float)sps);
+        if (i % sps == 0)
             dc += m->h[i];
     }
     m->gain = outer / (3.0f * dc);
+}
+
+void nxdnMod_init(struct nxdnMod *m, float outer)
+{
+    nxdnMod_initRate(m, outer, false);
 }
 
 /** A dibit to its symbol: 01 +3, 00 +1, 10 -1, 11 -3 */
@@ -136,20 +152,23 @@ static int8_t symbol(uint8_t hi, uint8_t lo)
 
 void nxdnMod_period(struct nxdnMod *m, const uint8_t *bits, int16_t *out)
 {
-    int8_t s[8 + NXDN_MOD_SYMBOLS];
+    const int sps = m->rate96 ? NXDN96_MOD_SPS : NXDN_MOD_SPS;
+    const int taps = m->rate96 ? NXDN96_MOD_TAPS : NXDN_MOD_TAPS;
+    const int syms = m->rate96 ? NXDN96_MOD_SYMBOLS : NXDN_MOD_SYMBOLS;
+    int8_t s[8 + NXDN96_MOD_SYMBOLS];
 
     memcpy(s, m->hist, 8);
-    for (int k = 0; k < NXDN_MOD_SYMBOLS; k++)
+    for (int k = 0; k < syms; k++)
         s[8 + k] = symbol(bits[2 * k] & 1, bits[2 * k + 1] & 1);
-    memcpy(m->hist, &s[NXDN_MOD_SYMBOLS], 8);
+    memcpy(m->hist, &s[syms], 8);
 
-    /* Symbols as impulses every 20 samples through the filter, 4 symbols
+    /* Symbols as impulses every sps samples through the filter, 4 symbols
      * late (the filter's half length) */
     for (int n = 0; n < NXDN_MOD_SAMPLES; n++) {
-        int x = n + NXDN_MOD_TAPS - 1;
+        int x = n + taps - 1;
         float y = 0;
-        for (int i = x % NXDN_MOD_SPS; i < NXDN_MOD_TAPS; i += NXDN_MOD_SPS)
-            y += m->h[i] * (float)s[(x - i) / NXDN_MOD_SPS];
+        for (int i = x % sps; i < taps; i += sps)
+            y += m->h[i] * (float)s[(x - i) / sps];
         y *= m->gain;
         out[n] = (int16_t)(y > 32767.0f  ? 32767 :
                            y < -32768.0f ? -32768 :

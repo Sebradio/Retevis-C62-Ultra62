@@ -326,10 +326,11 @@ static void _ui_mdDrawGradSigBar(point_t pos, uint16_t width, uint16_t height,
     uint8_t th = last_state.settings.uiTheme;
 
     if (th == 2) {
-        /* UV-K1 F4HWN IARU S-meter: "-93dBm S9" + 9 rising solid bars + 4 hollow red over-S9 bars */
+        /* UV-K1 F4HWN S-meter aligned with C62 rssiToSlevel() + real dBm readout */
         int rssi = (int)last_state.rssi;
-        int sUnit = (rssi >= -93) ? 9 : ((rssi < -141) ? 0 : (rssi + 147) / 6);
-        int overDb = (rssi > -93) ? (rssi + 93) : 0;
+        int sl = (int)rssiToSlevel(last_state.rssi);
+        int sUnit = (sl > 9) ? 9 : sl;
+        int overDb = (rssi > -73) ? (rssi + 73) : 0;
         if (overDb > 40) overDb = 40;
         int overBars = overDb / 10;
         int totalBars = sUnit + overBars; /* 0..13 */
@@ -3235,15 +3236,16 @@ void _ui_drawNxdnMain(ui_state_t *ui_state, bool memory)
             gfx_print(l2, layout.line2_font, TEXT_ALIGN_CENTER, mdMuted,
                       "unknown");
 
+        const char *nxTag = last_state.settings.nxdn96 ? "NXDN96" : "NXDN48";
         if (ns.followHz != 0) {
             /* Followed from a control channel: the traffic channel */
             _ui_mdFreq(freq, sizeof(freq), ns.followHz);
             snprintf(text, sizeof(text), "RAN %u  %s", c->ran, freq);
         } else if (c->ranKnown)
-            snprintf(text, sizeof(text), "NXDN  RAN %u%s", c->ran,
+            snprintf(text, sizeof(text), "%s  RAN %u%s", nxTag, c->ran,
                      c->lateEntry ? "  late" : "");
         else
-            snprintf(text, sizeof(text), "NXDN%s",
+            snprintf(text, sizeof(text), "%s%s", nxTag,
                      c->lateEntry ? "  late" : "");
         gfx_print(l3, layout.line3_font, TEXT_ALIGN_CENTER, mdPlace, "%s",
                   text);
@@ -3279,7 +3281,9 @@ void _ui_drawNxdnMain(ui_state_t *ui_state, bool memory)
 
     struct mdPiece p[4];
     size_t n = 0;
-    snprintf(p[n].text, sizeof(p[n].text), ns.control ? "NXDN CC" : "NXDN");
+    snprintf(p[n].text, sizeof(p[n].text),
+             ns.control ? (last_state.settings.nxdn96 ? "NX96 CC" : "NX48 CC")
+                        : (last_state.settings.nxdn96 ? "NXDN96" : "NXDN48"));
     p[n++].color = mdMuted;
     if (ns.nRecent > 0) {
         char age[16];

@@ -252,6 +252,18 @@ void nxdnLink_frame(void *link, const struct nxdnFrame *f)
                 if (f1)
                     message(l, msg);
                 break;
+            case NXDN_STEAL_FACCH:
+                /* Both halves stolen by FACCH1 (common in NXDN96 / repeaters) */
+                if (nxdn_facch1(l->bits, soft, NXDN_PAYLOAD_AT, msg)) {
+                    decoded = true;
+                    message(l, msg);
+                }
+                if (nxdn_facch1(l->bits, soft,
+                                NXDN_PAYLOAD_AT + NXDN_FACCH1_BITS, msg)) {
+                    decoded = true;
+                    message(l, msg);
+                }
+                break;
             default:
                 break;
         }
@@ -260,6 +272,8 @@ void nxdnLink_frame(void *link, const struct nxdnFrame *f)
     }
 
     /* A lock needs a CRC; once locked, a valid LICH keeps it */
+    unsigned maxBad = l->demod.rate96 ? (NXDN_LINK_BAD_FRAMES * 2u)
+                                      : NXDN_LINK_BAD_FRAMES;
     if (decoded || (lichOk && l->locked)) {
         l->goodFrames++;
         l->badFrames = 0;
@@ -269,7 +283,7 @@ void nxdnLink_frame(void *link, const struct nxdnFrame *f)
         }
     } else {
         l->badFramesTotal++;
-        if (++l->badFrames >= NXDN_LINK_BAD_FRAMES) {
+        if (++l->badFrames >= maxBad) {
             /* Not NXDN, or gone: look for an FSW again */
             endCall(l);
             nxdnDemod_reset(&l->demod);
@@ -282,8 +296,10 @@ void nxdnLink_frame(void *link, const struct nxdnFrame *f)
         }
     }
 
+    unsigned callTimeout = l->demod.rate96 ? (NXDN_LINK_CALL_TIMEOUT * 3u)
+                                           : NXDN_LINK_CALL_TIMEOUT;
     if (l->active
-        && (uint32_t)(l->demod.frames - l->lastVoice) > NXDN_LINK_CALL_TIMEOUT)
+        && (uint32_t)(l->demod.frames - l->lastVoice) > callTimeout)
         endCall(l);
 }
 
@@ -303,8 +319,15 @@ void nxdnLink_reset(struct nxdnLink *l)
     nxdnLinkEventFn fn = l->onEvent;
     void *user = l->user;
     bool inverted = l->demod.inverted;
+    bool rate96 = l->demod.rate96;
     nxdnLink_init(l, fn, user);
     l->demod.inverted = inverted;
+    l->demod.rate96 = rate96;
+}
+
+void nxdnLink_setRate96(struct nxdnLink *l, bool rate96)
+{
+    nxdnDemod_setRate96(&l->demod, rate96);
 }
 
 void nxdnLink_process(struct nxdnLink *l, const int16_t *samples, unsigned n)

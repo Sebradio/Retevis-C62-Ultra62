@@ -349,6 +349,7 @@ enum settingsFMItems
     FM_TX_TONE,
     FM_RX_TONE,
     FM_TSQ,
+    FM_RF_ATTEN,
 #ifdef CONFIG_DTMF
     FM_TX_HASH,
 #endif
@@ -394,7 +395,8 @@ enum settingsTetrapolItems
 #ifdef CONFIG_NXDN_RX
 enum settingsNxdnItems
 {
-    NXDN_RAN = 0,
+    NXDN_RATE = 0,
+    NXDN_RAN,
     NXDN_FOLLOW,
     NXDN_ENCRYPTED,
 #ifdef CONFIG_NXDN_TX

@@ -122,6 +122,7 @@ struct dmrEvent {
             uint8_t slot;
             uint8_t colourCode;  /**< Of the call, 0xff not known yet */
             bool encrypted;      /**< The call's privacy seen */
+            bool hasIds;         /**< Voice/Embedded LC decoded (clear or enc known) */
             const uint8_t *bits; /**< The burst, 264 bits, one per byte */
             const uint8_t *soft; /**< Each bit's reliability (dmrBurst) */
             uint8_t pos;         /**< In the superframe: 0 (A) to 5 (F) */

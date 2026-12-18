@@ -132,6 +132,12 @@ void nxdnLink_init(struct nxdnLink *l, nxdnLinkEventFn onEvent, void *user);
 void nxdnLink_reset(struct nxdnLink *l);
 
 /**
+ * Select NXDN96 (9600 bps, 12.5 kHz) or NXDN48 (4800 bps, 6.25 kHz).
+ * Preserved across nxdnLink_reset().
+ */
+void nxdnLink_setRate96(struct nxdnLink *l, bool rate96);
+
+/**
  * Process discriminator samples.
  *
  * @param l: receiver.

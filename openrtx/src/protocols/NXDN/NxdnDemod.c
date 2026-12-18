@@ -184,9 +184,16 @@ void nxdnDemod_reset(struct nxdnDemod *d)
     nxdnDemodFrameFn fn = d->onFrame;
     void *user = d->user;
     bool inverted = d->inverted;
+    bool rate96 = d->rate96;
 
     nxdnDemod_init(d, fn, user);
     d->inverted = inverted;
+    d->rate96 = rate96;
+}
+
+void nxdnDemod_setRate96(struct nxdnDemod *d, bool rate96)
+{
+    d->rate96 = rate96;
 }
 
 bool nxdnDemod_locked(const struct nxdnDemod *d)
@@ -267,14 +274,23 @@ static void track(struct nxdnDemod *d, uint32_t cur)
 
 void nxdnDemod_process(struct nxdnDemod *d, const int16_t *samples, unsigned n)
 {
+    unsigned maxMissed = d->rate96 ? (NXDN_DEMOD_MISSED * 2u) : NXDN_DEMOD_MISSED;
+
     for (unsigned s = 0; s < n; s++) {
-        if (!d->havePending) {
-            d->pending = (float)samples[s];
-            d->havePending = true;
-            continue;
+        float x0;
+        if (d->rate96) {
+            /* NXDN96 (4800 sym/s): 48 kHz directly gives 10 samples/symbol */
+            x0 = (float)samples[s];
+        } else {
+            /* NXDN48 (2400 sym/s): 2:1 average to 24 kHz = 10 samples/symbol */
+            if (!d->havePending) {
+                d->pending = (float)samples[s];
+                d->havePending = true;
+                continue;
+            }
+            d->havePending = false;
+            x0 = 0.5f * (d->pending + (float)samples[s]);
         }
-        d->havePending = false;
-        float x0 = 0.5f * (d->pending + (float)samples[s]);
 
         d->in[d->inPos] = x0;
         d->in[d->inPos + TAPS] = x0;
@@ -298,7 +314,7 @@ void nxdnDemod_process(struct nxdnDemod *d, const int16_t *samples, unsigned n)
         uint32_t end = d->syncAt + (uint32_t)((NXDN_FRAME_SYMBOLS - FSW) * SPS);
         if (cur == end) {
             emitFrame(d);
-            if (d->missed >= NXDN_DEMOD_MISSED) {
+            if (d->missed >= maxMissed) {
                 d->locked = false;
                 d->candidate = false;
             } else {

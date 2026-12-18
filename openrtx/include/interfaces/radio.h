@@ -241,6 +241,8 @@ struct radioAmTune *radio_amTuneGet(void);
 void radio_amTuneApply(void);
 uint8_t radio_tetrapolRfGainGet(void);
 void    radio_tetrapolRfGainSet(uint8_t mode);
+uint8_t radio_fmRfAttenGet(void);
+void    radio_fmRfAttenSet(uint8_t mode);
 
 #ifdef __cplusplus
 }
