@@ -108,6 +108,13 @@ stream_sample_t *outputStream_getIdleBuffer(const streamId id);
  */
 bool outputStream_sync(const streamId id, const bool bufChanged);
 
+/**
+ * Set/get the digital voice audio equalizer preset:
+ * 0 = Neutre (bypass), 1 = Voix claire, 2 = Doux, 3 = Grave.
+ */
+void audioEq_setMode(uint8_t mode);
+uint8_t audioEq_getMode(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -218,10 +218,65 @@ stream_sample_t *outputStream_getIdleBuffer(const streamId id)
     return buf;
 }
 
+static uint8_t eqMode = 0;
+
+void audioEq_setMode(uint8_t mode)
+{
+    eqMode = (uint8_t)(mode % 4u);
+}
+
+uint8_t audioEq_getMode(void)
+{
+    return eqMode;
+}
+
+static void audioEq_process(stream_sample_t *buf, size_t len)
+{
+    if (eqMode == 0 || buf == NULL || len == 0)
+        return;
+
+    /* Simple 1st-order IIR shelving/filtering in Q12 at 8 kHz:
+     * low-pass state lp, previous sample prev */
+    static int32_t lp1 = 0;
+    static int32_t lp2 = 0;
+    for (size_t i = 0; i < len; i++) {
+        int32_t x = (int32_t)buf[i];
+        int32_t y = x;
+        if (eqMode == 1) {
+            /* Voix claire: attenuate <300 Hz, boost mids/presence */
+            lp1 += ((x - lp1) * 900) >> 12; /* ~300 Hz LPF */
+            int32_t hp = x - lp1;
+            y = hp + (hp >> 2);
+        } else if (eqMode == 2) {
+            /* Doux: gentle LPF ~2.6 kHz to tame metallic vocoder highs */
+            lp2 += ((x - lp2) * 2800) >> 12;
+            y = lp2;
+        } else if (eqMode == 3) {
+            /* Grave: boost <400 Hz, soften highs */
+            lp1 += ((x - lp1) * 1100) >> 12;
+            lp2 += ((x - lp2) * 2600) >> 12;
+            y = lp2 + (lp1 >> 1);
+        }
+        if (y > 32767) y = 32767;
+        else if (y < -32768) y = -32768;
+        buf[i] = (stream_sample_t)y;
+    }
+}
+
 bool outputStream_sync(const streamId id, const bool bufChanged)
 {
     if(validateStream(id) == false)
         return false;
+
+    if (bufChanged && streams[id].ctx.sampleRate == 8000 && eqMode != 0) {
+        stream_sample_t *buf = NULL;
+        if (streams[id].dev->driver->data(&(streams[id].ctx), &buf) >= 0 && buf != NULL) {
+            size_t len = (streams[id].ctx.bufMode == BUF_CIRC_DOUBLE)
+                             ? (streams[id].ctx.bufSize / 2)
+                             : streams[id].ctx.bufSize;
+            audioEq_process(buf, len);
+        }
+    }
 
     int ret = streams[id].dev->driver->sync(&(streams[id].ctx), bufChanged);
     if(ret < 0)

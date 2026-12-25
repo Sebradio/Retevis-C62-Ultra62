@@ -1,7 +1,7 @@
 ﻿{
-    "version":  "C62 by F4JGF (v2.1.0-fr19)",
+    "version":  "C62 by F4JGF (v2.1.0-fr20)",
     "updated":  "2026-12-25",
-    "notes":  "https://github.com/Sebradio/Retevis-C62-Ultra62/releases/tag/v2.1.0-fr19",
+    "notes":  "https://github.com/Sebradio/Retevis-C62-Ultra62/releases/tag/v2.1.0-fr20",
     "burner":  {
                    "file":  "burner_venus.bin",
                    "size":  38724,
@@ -17,13 +17,13 @@
                      {
                          "id":  "full",
                          "name":  "C62 by F4JGF",
-                         "badge":  "v2.1.0-fr19",
-                         "tagline":  "Priorité CPU RTX/audio + squelch BFI TETRA amélioré",
-                         "description":  "Édition C62 by F4JGF : priorité temps réel du thread RTX sous Zephyr pour tous les modes (fluidité audio accrue pendant le rafraîchissement écran) et coupure audio propre sur trames BFI consécutives en TETRA sur signal faible.",
+                         "badge":  "v2.1.0-fr20",
+                         "tagline":  "Égaliseur audio PCM 8 kHz + priorité CPU RTX + squelch BFI TETRA",
+                         "description":  "Édition C62 by F4JGF : ajout de l'égaliseur audio PCM 8 kHz (Neutre / Voix claire / Doux / Grave) dans audio_stream, priorité temps réel du thread RTX sous Zephyr et coupure audio propre sur trames BFI consécutives en TETRA.",
                          "file":  "ultra62-full.bin",
                          "address":  0,
-                         "size":  995832,
-                         "md5":  "ba5245e987dbfc3d86ba37c9c3bca850"
+                         "size":  996112,
+                         "md5":  "e2e12c53d7f1f91443c3c15ba8f145d2"
                      },
                      {
                          "id":  "novoice",
