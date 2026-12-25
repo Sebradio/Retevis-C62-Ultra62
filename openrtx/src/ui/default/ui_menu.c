@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <inttypes.h>
 #include "core/utils.h"
+#include "core/audio_stream.h"
 #include "ui/ui_default.h"
 #include "core/roger_beep.h"
 #include "core/vox.h"
@@ -746,6 +747,13 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
             static const char *const bclNames[3] = { "Off", "Carrier", "Diff tone" };
             uint8_t b = last_state.settings.fmBcl;
             sniprintf(buf, max_len, "%s", bclNames[(b < 3) ? b : 0]);
+            return 0;
+        }
+        case R_AUDIO_EQ: {
+            static const char *const eqNames[4] = {
+                "Neutre", "Voix claire", "Doux", "Grave"
+            };
+            sniprintf(buf, max_len, "%s", eqNames[audioEq_getMode() & 3]);
             return 0;
         }
 #ifdef CONFIG_ROGER_BEEP

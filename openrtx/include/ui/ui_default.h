@@ -303,6 +303,7 @@ enum settingsRadioItems
     R_STEP,
     R_TX_TIMEOUT,
     R_FM_BCL,
+    R_AUDIO_EQ,
 #ifdef CONFIG_ROGER_BEEP
     R_TALK_PERMIT,
     R_ROGER_BEEP,

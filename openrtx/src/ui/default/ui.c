@@ -51,6 +51,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <math.h>
+#include "core/audio_stream.h"
 #include "ui/ui_default.h"
 #include "rtx/rtx.h"
 #include "interfaces/platform.h"
@@ -321,6 +322,7 @@ const char *settings_radio_items[] =
     "Step",
     "TX timeout",
     "FM BCL",
+    "Equaliseur",
 #ifdef CONFIG_ROGER_BEEP
     "Talk permit",
     "Roger beep",
@@ -3301,6 +3303,9 @@ static void _ui_changeRadioSetting(uint8_t item, int step)
         case R_FM_BCL:
             state.settings.fmBcl =
                 (uint8_t)((state.settings.fmBcl + 3 + step) % 3);
+            break;
+        case R_AUDIO_EQ:
+            audioEq_setMode((uint8_t)((audioEq_getMode() + 4 + step) % 4));
             break;
 #ifdef CONFIG_ROGER_BEEP
         case R_TALK_PERMIT:

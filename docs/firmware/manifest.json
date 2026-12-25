@@ -22,8 +22,8 @@
                          "description":  "Édition C62 by F4JGF : ajout de l'égaliseur audio PCM 8 kHz (Neutre / Voix claire / Doux / Grave) dans audio_stream, priorité temps réel du thread RTX sous Zephyr et coupure audio propre sur trames BFI consécutives en TETRA.",
                          "file":  "ultra62-full.bin",
                          "address":  0,
-                         "size":  996112,
-                         "md5":  "e2e12c53d7f1f91443c3c15ba8f145d2"
+                         "size":  996248,
+                         "md5":  "2289843137bfda17fd18944c4fbc47dd"
                      },
                      {
                          "id":  "novoice",
