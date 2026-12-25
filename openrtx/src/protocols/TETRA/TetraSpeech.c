@@ -212,6 +212,7 @@ static void playBurst(void)
     playing = true;
 
     unsigned silence = 0;
+    unsigned badRun = 0;
     while (!stopRequest && silence < SILENCE_FRAMES
            && audioPath_getStatus(path) == PATH_OPEN) {
         stream_sample_t *out = outputStream_getIdleBuffer(stream);
@@ -222,7 +223,17 @@ static void playBurst(void)
 
         struct frame f;
         if (pop(&f)) {
+            if (f.bfi) {
+                badRun++;
+            } else {
+                badRun = 0;
+            }
             oa_dec_frame(&decoder, f.bits, f.bfi, out);
+            /* Mute output after >3 consecutive bad frames to avoid garbled
+             * ACELP artifacts on weak/noisy signals. */
+            if (badRun > 3u) {
+                memset(out, 0, OA_FRAME_SAMPLES * sizeof(*out));
+            }
 #ifdef CONFIG_REPLAY
             /* The speech, before any alert is mixed in */
             tagCall();

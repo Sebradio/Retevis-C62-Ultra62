@@ -357,6 +357,13 @@ void create_threads()
     struct sched_param param;
     param.sched_priority = THREAD_PRIO_HIGH;
     pthread_attr_setschedparam(&rtx_attr, &param);
+    #elif defined(__ZEPHYR__)
+    // Give RTX thread higher priority than UI thread so display SPI/rendering
+    // never starves real-time demodulation and voice decoding in any mode.
+    struct sched_param rtx_param;
+    pthread_attr_setschedpolicy(&rtx_attr, SCHED_RR);
+    rtx_param.sched_priority = sched_get_priority_max(SCHED_RR);
+    pthread_attr_setschedparam(&rtx_attr, &rtx_param);
     #endif
 
     pthread_t rtx_thread;

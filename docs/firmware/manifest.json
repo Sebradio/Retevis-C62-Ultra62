@@ -1,7 +1,7 @@
 ﻿{
-    "version":  "C62 by F4JGF (v2.1.0-fr18)",
-    "updated":  "2026-12-18",
-    "notes":  "https://github.com/Sebradio/Retevis-C62-Ultra62/releases/tag/v2.1.0-fr18",
+    "version":  "C62 by F4JGF (v2.1.0-fr19)",
+    "updated":  "2026-12-25",
+    "notes":  "https://github.com/Sebradio/Retevis-C62-Ultra62/releases/tag/v2.1.0-fr19",
     "burner":  {
                    "file":  "burner_venus.bin",
                    "size":  38724,
@@ -17,13 +17,13 @@
                      {
                          "id":  "full",
                          "name":  "C62 by F4JGF",
-                         "badge":  "v2.1.0-fr18",
-                         "tagline":  "NXDN 9600 (12,5 kHz) + DMR BP stabilisé + Atténuateur RF FM + Menus numérotés",
-                         "description":  "Édition C62 by F4JGF : ajout du mode NXDN 9600 (9600 bps / 12,5 kHz RX & TX, sélectionnable via Mode Picker et Réglages NXDN), stabilisation du décryptage DMR Motorola Basic Privacy (dès le 1er burst, mémoire 60s), atténuateur RF / LNA dans Réglages FM avec RSSI en direct et filtres BK4819 calibrés, alignement S-mètre UV-K1 et numérotation complète de tous les menus.",
+                         "badge":  "v2.1.0-fr19",
+                         "tagline":  "Priorité CPU RTX/audio + squelch BFI TETRA amélioré",
+                         "description":  "Édition C62 by F4JGF : priorité temps réel du thread RTX sous Zephyr pour tous les modes (fluidité audio accrue pendant le rafraîchissement écran) et coupure audio propre sur trames BFI consécutives en TETRA sur signal faible.",
                          "file":  "ultra62-full.bin",
                          "address":  0,
-                         "size":  995672,
-                         "md5":  "ed23365a1cd48e26074d0e9a84c1e0de"
+                         "size":  995832,
+                         "md5":  "ba5245e987dbfc3d86ba37c9c3bca850"
                      },
                      {
                          "id":  "novoice",

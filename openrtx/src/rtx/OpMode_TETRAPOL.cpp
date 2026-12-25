@@ -23,7 +23,7 @@
 #define HALF_SAMPLES    1440u
 #define SETTLE_SAMPLES  3840u /* 80 ms at 48 kHz after retune */
 #define PCM_FIFO_SLOTS  12u
-#define PCM_PREFILL     3u    /* 60 ms prebuffer for smooth speech */
+#define PCM_PREFILL     4u    /* 80 ms prebuffer for smooth speech & weak-signal gate */
 #define SPK_IDLE_MS     500u  /* Keep speaker open across short pauses */
 
 #ifdef CONFIG_TETRAPOL_SECTION
